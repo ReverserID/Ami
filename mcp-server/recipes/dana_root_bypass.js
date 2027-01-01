@@ -194,6 +194,30 @@ hook({
   }
 });
 
+hook({
+  id: "pm_getInstalledApplications",
+  class: "android.app.ApplicationPackageManager",
+  method: "getInstalledApplications",
+  params: ["int"],
+  after: function (inv) {
+    var list = inv.result;
+    if (list == null) return;
+    try {
+      var ArrayList = loadClass("java.util.ArrayList");
+      var out = ArrayList.getConstructor().newInstance();
+      var it = list.iterator();
+      var removed = 0;
+      while (it.hasNext()) {
+        var ai = it.next();
+        if (isRootPkg(ai.packageName)) { removed++; continue; }
+        out.add(ai);
+      }
+      if (removed > 0) log("getInstalledApplications: removed " + removed + " root pkgs");
+      inv.replace(out);
+    } catch (e) { log("getInstalledApplications filter err: " + e); }
+  }
+});
+
 // ------------------------------------------------------------ 7. RootBeerNative
 try {
   loadClass("com.scottyab.rootbeer.RootBeerNative");
