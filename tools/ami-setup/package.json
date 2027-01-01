@@ -1,0 +1,33 @@
+{
+  "name": "ami-setup",
+  "version": "0.1.0",
+  "description": "One-command installer for Ami — mounts the dxmcp MCP server globally and installs the Ami skill so AI agents (Claude Code, Codex, opencode, omp) can drive your Android device.",
+  "bin": {
+    "ami-setup": "./cli.js"
+  },
+  "files": [
+    "cli.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "ami",
+    "lsposed",
+    "xposed",
+    "android",
+    "hooking",
+    "mcp",
+    "reverse-engineering",
+    "dynamic-analysis"
+  ],
+  "homepage": "https://github.com/ReverserID/Ami",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ReverserID/Ami.git",
+    "directory": "tools/ami-setup"
+  },
+  "author": "Reverser.ID",
+  "license": "Apache-2.0"
+}

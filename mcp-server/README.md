@@ -1,6 +1,6 @@
 # dynamicxposed-mcp (`dxmcp`)
 
-Host-side Python MCP server (stdio transport) for **[Ami](https://github.com/ReverserID/Ami)** — Frida-style dynamic hooking for LSPosed, driven by MCP. Exposes hook install / replace / remove, in-memory DEX evaluation, Rhino `.js` recipe loading, event streaming, scope management, and libxposed API 102 hot reload. Talks to the Ami Android app over HTTP (default port `8791`).
+Host-side Python MCP server (stdio transport) for **[Ami](https://github.com/ReverserID/Ami)** — live dynamic hooking for LSPosed, driven by MCP. Exposes hook install / replace / remove, in-memory DEX evaluation, Rhino `.js` recipe loading, event streaming, scope management, and libxposed API 102 hot reload. Talks to the Ami Android app over HTTP (default port `8791`).
 
 ## Install
 
@@ -65,7 +65,7 @@ When `DX_ANDROID_JAR` / `DX_D8` are unset, `dxmcp` picks the newest `$ANDROID_HO
 | `dx_unhook` | Remove a specific hook by `hook_id`, or every hook on matching targets when `hook_id=None` |
 | `dx_hooks` | List active hooks and hit counts on matching targets |
 | `dx_eval` | Compile and execute a Java snippet / class or precompiled DEX in the target process |
-| `dx_load` | Load a `.js` Rhino recipe (Frida-style `hook({…, before, after})` DSL) into one or more target processes |
+| `dx_load` | Load a `.js` Rhino recipe (`hook({…, before, after})` DSL) into one or more target processes |
 | `dx_hot_reload` | Trigger libxposed API 102 module hot reload for one process or all live processes |
 | `dx_events` | Read or clear buffered `hook_hit` / `log` / `error` / `eval` / `system` events |
 

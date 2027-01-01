@@ -67,7 +67,7 @@ DX_ANDROID_JAR: str | None = _parse_optional_str_env("DX_ANDROID_JAR")
 DX_D8: str | None = _parse_optional_str_env("DX_D8")
 
 _INSTRUCTIONS = (
-    "DynamicXposed MCP server for Frida-style Android dynamic hooking over LSPosed API 102. "
+    "DynamicXposed MCP server for Ami (live Android dynamic hooking over LSPosed API 102). "
     "Target selectors accept dicts like {\"pid\": 1234}, {\"process\": \"com.example.app\"}, "
     "{\"package\": \"com.example.app\"}, or {\"process\": \"*\"} (all live engines), plus "
     "shorthands: numeric pid (int or string), \"all\", or a process name string."
@@ -453,7 +453,7 @@ def dx_load(
     args_json: str = "[]",
     timeout_ms: int = 15000,
 ) -> str:
-    """Load a Frida-style script/recipe file into target processes. One file = one call.
+    """Load a script/recipe file into target processes. One file = one call.
 
     Supported file types (by extension):
       - `.json`: Recipe with `{"name": "...", "hooks": [spec, ...], "eval": "optional java"}`.
@@ -464,7 +464,7 @@ def dx_load(
         individually. After hooks install, the optional top-level `eval` field (Java source) is
         compiled on-host and run in-process.
       - `.java`: Pure Java source, compiled+evaluated the same way as dx_eval (returns a String).
-      - `.js`: Frida-style JavaScript with `hook(...)` and `before/after` callbacks, runs embedded via Rhino.
+      - `.js`: JavaScript with `hook(...)` and `before/after` callbacks, runs embedded via Rhino.
       - `.dex`: Pre-compiled DEX whose first class defines `static String run(Context, String)`.
         Use `--class_name` via dx_eval for anything more exotic.
 
@@ -598,7 +598,7 @@ def dx_load(
 
         raise ValueError(
             f"unsupported file extension {ext!r}; "
-            "use .json (recipe), .js (Frida-style JS), .java (eval source), or .dex (precompiled)"
+            "use .json (recipe), .js (JS recipe), .java (eval source), or .dex (precompiled)"
         )
     except Exception as exc:
         _bridge_error_to_tool_error("dx_load failed", exc)

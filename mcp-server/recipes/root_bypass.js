@@ -1,4 +1,4 @@
-// root_bypass.js — Frida-style JS recipe for DynamicXposed.
+// root_bypass.js — Ami JS recipe (root bypass).
 // Load with:   dx_load path=mcp-server/recipes/root_bypass.js target=id.dana
 //
 // The JS runtime is embedded Mozilla Rhino (interpreted mode) inside the target

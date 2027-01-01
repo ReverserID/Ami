@@ -1,4 +1,11 @@
+id=com.dynamicxposed
+name=Ami
+version=1.0
+versionCode=1
+author=Reverser.ID
+description=Live dynamic hooking for LSPosed, driven by MCP. Hook install/replace/remove, in-process Java eval, Rhino .js recipes, hot reload and a live console. Host side via the dynamicxposed-mcp Python server.
 minApiVersion=102
 targetApiVersion=102
 staticScope=false
 autoHotReload=false
+updateJson=https://raw.githubusercontent.com/ReverserID/Ami/master/update.json

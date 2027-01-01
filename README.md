@@ -4,7 +4,7 @@
 
 # Ami — `網`
 
-**Frida-style dynamic hooking for LSPosed, driven by MCP.**
+**Live dynamic hooking for LSPosed, driven by MCP.**
 
 *Made for the [Reverser.ID](https://reverser.id) community.*
 
@@ -13,6 +13,7 @@
 [![Android](https://img.shields.io/badge/Android-8.0%2B-5D6B3F?style=flat-square)](#requirements)
 [![License](https://img.shields.io/badge/license-MIT-5D6B3F?style=flat-square)](LICENSE)
 [![PyPI](https://img.shields.io/pypi/v/dynamicxposed-mcp?color=5D6B3F&style=flat-square&label=dxmcp)](https://pypi.org/project/dynamicxposed-mcp/)
+[![npm](https://img.shields.io/npm/v/ami-setup?color=5D6B3F&style=flat-square&label=ami-setup)](https://www.npmjs.com/package/ami-setup)
 
 </div>
 
@@ -47,13 +48,33 @@ One APK becomes a **live hook engine**. A host-side **MCP server** talks to it o
 - **Hot-swap hooks.** `dx_hook`, `dx_unhook`, `dx_hooks`. Built on libxposed API 102 `HookHandle.replaceHook()` — the target never restarts.
 - **Hook actions.** `log`, `spoof` (return override), `modify_args`, `throw`, `count`. Overload filtering, once-hooks, stacktrace capture, conditional gating on args or `this`.
 - **Live code eval.** `dx_eval` — host compiles your Java snippet (`javac` + `d8`), pushes the dex, runs it inside the target process with the app `Context`. Payload return values and `EvalLog.line()` streams come back on the same call.
-- **Rhino `.js` recipes.** `dx_load` — Frida-style `.js` with a `hook({…, before, after})` DSL and `inv.replace / inv.throw / inv.throwAs` callbacks. Ship a whole bypass as one file. Shipped recipes listed below.
+- **Rhino `.js` recipes.** `dx_load` — scriptable `.js` with a `hook({…, before, after})` DSL and `inv.replace / inv.throw / inv.throwAs` callbacks. Ship a whole bypass as one file. Shipped recipes listed below.
 - **Module hot reload.** `dx_hot_reload` — libxposed API 102 `hotReloadModule()` across every hooked process.
 - **Dynamic scope.** `dx_scope` — add / remove scoped apps live. On rooted devices it goes through the Vector CLI (`su -c`) for instant scope; otherwise it falls back to the official `requestScope` approval dialog.
 - **Live console.** Hook hits, args, results, stacktraces, eval outputs and system events — streamed to the app UI and to `dx_events`.
 - **Foreground-service bridge keep-alive.** Survives OEM hibernation on Infinix / Transsion, MIUI, ColorOS.
 - **Direct LAN bridge.** `Listen On All Interfaces` mode: MCP client connects straight to `http://<device-ip>:8791`, no `adb forward` needed. Token auth is on by default.
 - **Calm MIUIX UI.** Sage-on-ivory monochrome palette, 22dp cards, light / dark, four tabs: Status · Targets · Console · Settings.
+
+---
+
+## Quick start
+
+One command installs the Python MCP server, wires the `dynamicxposed` entry into every AI-agent config on your machine (Claude Code, Codex, opencode, omp) and drops the Ami skill file so the AI knows exactly how to drive it:
+
+```bash
+npx ami-setup
+```
+
+Or, a single-prompt install for your AI agent:
+
+> Install Ami: run `npx ami-setup` and follow the prompts.
+
+After the command finishes: install the APK from [latest release](https://github.com/ReverserID/Ami/releases), enable the module in LSPosed Manager, open Ami once, copy `DX_TOKEN` from the Settings page, then re-run `npx ami-setup --token <DX_TOKEN> --host <device-IP>` so the MCP entry carries your device info.
+
+Ask your agent `call dx_status` — it should show the bridge, framework and engines.
+
+The skill that your AI loads lives at [`skills/ami/SKILL.md`](skills/ami/SKILL.md). It documents every tool, every hook action, every recipe shape and every known failure mode — so the AI never guesses.
 
 ---
 
@@ -96,15 +117,15 @@ MCP client ── stdio ── dxmcp ── LAN / adb forward ── bridge HTTP
 ./gradlew :app:assembleDebug        # → app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Setup
+## Manual setup (if you skipped `npx ami-setup`)
 
 1. Install the APK. Enable **DynamicXposed** in your Xposed manager (Vector / LSPosed ≥ 2.1.0 / libxposed API 102).
-2. Open the **Ami** app once. It binds the Xposed service, starts the bridge on `127.0.0.1:8791` and generates the auth token (Status page → Auth Token).
+2. Open the **Ami** app once. It binds the Xposed service, starts the bridge on `127.0.0.1:8791` and generates the auth token (Settings page → Auth Token).
 3. On host, install the MCP server:
    ```bash
-   pip install dynamicxposed-mcp
+   pip install --user dynamicxposed-mcp    # or: pipx install dynamicxposed-mcp
    ```
-   Or from this repo: `cd mcp-server && pip install -e .`. Either installs the `dxmcp` CLI entrypoint.
+   This adds the `dxmcp` CLI to `~/.local/bin`. From a checkout, `cd mcp-server && pip install -e .` works too.
 4. Connect your MCP client (Claude Desktop, Codex, any MCP-speaking agent) to `dxmcp`:
    ```json
    {
@@ -120,7 +141,7 @@ MCP client ── stdio ── dxmcp ── LAN / adb forward ── bridge HTTP
      }
    }
    ```
-   If you prefer not to rely on the entrypoint shim: `"command": "python", "args": ["-m", "dxmcp.server"]`.
+5. Optionally install the [skill file](skills/ami/SKILL.md) under your agent's skills directory so the AI has the full `dx_*` playbook (`~/.claude/skills/ami/`, `~/.codex/skills/ami/`, `~/.config/opencode/skills/ami/`). The `ami-setup` installer does all of this automatically.
 
 ---
 

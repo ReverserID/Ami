@@ -16,7 +16,7 @@ import org.mozilla.javascript.Wrapper
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Embedded JavaScript runtime (Mozilla Rhino) that loads Frida-style `.js` scripts
+ * Embedded JavaScript runtime (Mozilla Rhino) that loads Ami `.js` recipes
  * into the hooked process. Each loaded script evaluates once against a shared global
  * scope and registers hooks through the `hook(...)` DSL. Before/after callbacks are
  * invoked on the hook thread, so they must stay short and non-blocking.
