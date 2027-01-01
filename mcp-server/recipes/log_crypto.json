@@ -1,0 +1,51 @@
+{
+  "name": "log_crypto",
+  "description": "Log every javax.crypto Cipher operation and Mac usage so you can see keys, algorithms and plaintext flowing through an app's crypto stack.",
+  "hooks": [
+    {
+      "id": "cipher_init",
+      "class": "javax.crypto.Cipher",
+      "method": "init",
+      "action": "log",
+      "logArgs": true,
+      "logStack": false
+    },
+    {
+      "id": "cipher_doFinal",
+      "class": "javax.crypto.Cipher",
+      "method": "doFinal",
+      "action": "log",
+      "logArgs": true
+    },
+    {
+      "id": "cipher_update",
+      "class": "javax.crypto.Cipher",
+      "method": "update",
+      "action": "log",
+      "logArgs": true
+    },
+    {
+      "id": "mac_init",
+      "class": "javax.crypto.Mac",
+      "method": "init",
+      "action": "log",
+      "logArgs": true
+    },
+    {
+      "id": "mac_doFinal",
+      "class": "javax.crypto.Mac",
+      "method": "doFinal",
+      "action": "log",
+      "logArgs": true
+    },
+    {
+      "id": "signature_sign",
+      "class": "java.security.Signature",
+      "method": "sign",
+      "params": [],
+      "action": "log",
+      "logArgs": false,
+      "logResult": true
+    }
+  ]
+}

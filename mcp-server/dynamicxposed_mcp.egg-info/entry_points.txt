@@ -1,0 +1,2 @@
+[console_scripts]
+dxmcp = dxmcp.server:main

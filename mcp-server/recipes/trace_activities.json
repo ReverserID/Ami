@@ -1,0 +1,37 @@
+{
+  "name": "trace_activities",
+  "description": "Trace every Activity lifecycle transition and Intent launch so you can map an app's navigation flow and find hidden/debug screens.",
+  "hooks": [
+    {
+      "id": "onCreate",
+      "class": "android.app.Activity",
+      "method": "onCreate",
+      "params": ["android.os.Bundle"],
+      "action": "log",
+      "logArgs": true
+    },
+    {
+      "id": "onResume",
+      "class": "android.app.Activity",
+      "method": "onResume",
+      "params": [],
+      "action": "log"
+    },
+    {
+      "id": "onPause",
+      "class": "android.app.Activity",
+      "method": "onPause",
+      "params": [],
+      "action": "log"
+    },
+    {
+      "id": "startActivity",
+      "class": "android.app.Activity",
+      "method": "startActivity",
+      "params": ["android.content.Intent"],
+      "action": "log",
+      "logArgs": true,
+      "logStack": true
+    }
+  ]
+}

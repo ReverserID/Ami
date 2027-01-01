@@ -1,0 +1,646 @@
+"""DynamicXposed host-side MCP server (stdio transport, PROTOCOL.md section 7)."""
+
+import base64
+import json
+import os
+import pathlib
+from typing import Any, Literal, NoReturn
+
+from .adb import AdbError, ensure_forward, vector_scope
+from .bridge_client import BridgeClient, BridgeError, normalize_target
+from .compiler import CompileError, compile_source_to_dex
+from . import __version__
+
+try:
+    from mcp.server.mcpserver import MCPServer as _FastMCPLike
+    from mcp.server.mcpserver.exceptions import ToolError
+    _MCP_V2 = True
+except ImportError:  # pragma: no cover - compatibility with mcp 1.x
+    from mcp.server.fastmcp import FastMCP as _FastMCPLike
+    from mcp.server.fastmcp.exceptions import ToolError
+    _MCP_V2 = False
+
+DEFAULT_PORT = 8791
+
+
+def _parse_int_env(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError as exc:
+        raise ValueError(f"Invalid integer env {name}={raw!r}") from exc
+
+
+def _parse_optional_str_env(name: str) -> str | None:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return None
+    return raw.strip()
+
+
+def load_config() -> dict[str, Any]:
+    """Read DynamicXposed MCP configuration from environment variables."""
+    port = _parse_int_env("DX_PORT", DEFAULT_PORT)
+    host_port = _parse_int_env("DX_HOST_PORT", port)
+    return {
+        "host": _parse_optional_str_env("DX_HOST"),
+        "serial": _parse_optional_str_env("DX_SERIAL"),
+        "port": port,
+        "host_port": host_port,
+        "token": _parse_optional_str_env("DX_TOKEN"),
+        "adb_bin": (os.environ.get("DX_ADB") or "adb").strip(),
+        "android_jar": _parse_optional_str_env("DX_ANDROID_JAR"),
+        "d8_path": _parse_optional_str_env("DX_D8"),
+    }
+
+
+# Module-level config populated from environment at import time.
+DX_SERIAL: str | None = _parse_optional_str_env("DX_SERIAL")
+DX_HOST: str | None = _parse_optional_str_env("DX_HOST")
+DX_PORT: int = _parse_int_env("DX_PORT", DEFAULT_PORT)
+DX_HOST_PORT: int = _parse_int_env("DX_HOST_PORT", DX_PORT)
+DX_TOKEN: str | None = _parse_optional_str_env("DX_TOKEN")
+DX_ADB: str = (os.environ.get("DX_ADB") or "adb").strip()
+DX_ANDROID_JAR: str | None = _parse_optional_str_env("DX_ANDROID_JAR")
+DX_D8: str | None = _parse_optional_str_env("DX_D8")
+
+_INSTRUCTIONS = (
+    "DynamicXposed MCP server for Frida-style Android dynamic hooking over LSPosed API 102. "
+    "Target selectors accept dicts like {\"pid\": 1234}, {\"process\": \"com.example.app\"}, "
+    "{\"package\": \"com.example.app\"}, or {\"process\": \"*\"} (all live engines), plus "
+    "shorthands: numeric pid (int or string), \"all\", or a process name string."
+)
+
+if _MCP_V2:
+    mcp = _FastMCPLike("dynamicxposed", instructions=_INSTRUCTIONS, version=__version__)
+else:  # pragma: no cover
+    mcp = _FastMCPLike("dynamicxposed", instructions=_INSTRUCTIONS)
+
+_bridge_ok: bool = False
+_bridge_client: BridgeClient | None = None
+_bridge_config_key: tuple[Any, ...] | None = None
+
+
+def reset_bridge() -> None:
+    """Reset cached bridge connection state (used when config changes or after errors)."""
+    global _bridge_ok, _bridge_client, _bridge_config_key
+    _bridge_ok = False
+    _bridge_client = None
+    _bridge_config_key = None
+
+
+def ensure_bridge() -> tuple[BridgeClient, dict[str, Any]]:
+    """Lazily establish adb port forward and verify GET /ping; cache success."""
+    global _bridge_ok, _bridge_client, _bridge_config_key
+
+    cfg = load_config()
+    key = (cfg["host"], cfg["serial"], cfg["port"], cfg["host_port"], cfg["token"], cfg["adb_bin"])
+    if _bridge_ok and _bridge_client is not None and _bridge_config_key == key:
+        return _bridge_client, cfg
+
+    if cfg["host"]:
+        # Direct connection to the device bridge over the network (bind-all mode); no adb needed.
+        base_url = f"http://{cfg['host']}:{cfg['port']}"
+    else:
+        try:
+            ensure_forward(cfg["serial"], cfg["host_port"], cfg["port"], cfg["adb_bin"])
+        except AdbError as exc:
+            raise ToolError(f"ADB port forward failed: {exc}") from exc
+        base_url = f"http://127.0.0.1:{cfg['host_port']}"
+
+    client = BridgeClient(base_url, cfg["token"])
+    try:
+        pong = client.ping()
+    except BridgeError as exc:
+        reset_bridge()
+        raise ToolError(
+            f"Device bridge ping failed: {exc}. "
+            + "Ensure the DynamicXposed app is open on the device and the HTTP bridge is enabled "
+            + (
+                f"(direct http://{cfg['host']}:{cfg['port']}, bind-all mode)"
+                if cfg["host"]
+                else f"(device port {cfg['port']}, adb forward mode)"
+            )
+            + ", and DX_TOKEN/DX_SERIAL/DX_HOST are configured."
+        ) from exc
+
+    if isinstance(pong, dict) and pong.get("pong") is False:
+        reset_bridge()
+        raise ToolError(f"Device bridge responded to /ping without pong=true: {json.dumps(pong)}")
+
+    _bridge_client = client
+    _bridge_config_key = key
+    _bridge_ok = True
+    return client, cfg
+
+
+def _fmt_json(data: Any) -> str:
+    return json.dumps(data, indent=1, ensure_ascii=False)
+
+
+def _bridge_error_to_tool_error(context: str, exc: Exception) -> NoReturn:
+    if isinstance(exc, BridgeError):
+        if exc.status is None:
+            reset_bridge()
+            hint = (
+                " (check that DynamicXposed app is running on the device, bridge is enabled, "
+                "and adb forward is active)"
+            )
+        elif exc.status == 401:
+            hint = " (unauthorized: verify DX_TOKEN matches the token shown in the DynamicXposed app UI)"
+        elif exc.status == 503:
+            hint = " (LSPosed service not bound: open DynamicXposed app and confirm the module is enabled in LSPosed)"
+        else:
+            hint = ""
+        raise ToolError(f"{context}: {exc}{hint}") from exc
+    if isinstance(exc, AdbError):
+        reset_bridge()
+        raise ToolError(f"{context}: {exc}") from exc
+    if isinstance(exc, CompileError):
+        raise ToolError(f"{context}: {exc}") from exc
+    raise ToolError(f"{context}: {exc}") from exc
+
+
+def _register_tool(fn: Any) -> Any:
+    if _MCP_V2:
+        return mcp.tool(structured_output=False)(fn)
+    return mcp.tool()(fn)
+
+
+@_register_tool
+def dx_status() -> str:
+    """Get DynamicXposed bridge status: LSPosed framework info, service binding state, configured scope, bridge settings, and registered live hook engines. Call this first to verify device connectivity and attached processes."""
+    try:
+        client, _ = ensure_bridge()
+        return _fmt_json(client.status())
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_status failed", exc)
+
+
+@_register_tool
+def dx_targets() -> str:
+    """List running target apps reported by LSPosed (`lspd`) and all registered DynamicXposed hook engines with `pid`, `process`, `package`, and `alive` flag. Use returned pids/process names as target selectors in other tools."""
+    try:
+        client, _ = ensure_bridge()
+        return _fmt_json(client.targets())
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_targets failed", exc)
+
+
+@_register_tool
+def dx_scope(
+    action: Literal["add", "remove", "list"],
+    packages: list[str] | None = None,
+    mode: Literal["auto", "root", "request"] = "auto",
+) -> str:
+    """Manage the LSPosed module scope (target packages hooked by DynamicXposed).
+
+    mode="root" edits the scope directly through the Vector root CLI on a rooted device — instant,
+    no on-device approval dialog. mode="request" uses the official libxposed requestScope API, which
+    shows an approval dialog on the device (may take up to 30s; the user must tap allow).
+    mode="auto" (default) tries the root CLI first and falls back to requestScope.
+    action="list" returns the current scope; "add"/"remove" require `packages` like ['com.example.target'].
+    Note: newly added apps get injected on their next process start — force-stop and relaunch the app."""
+    act = str(action).strip().lower()
+    pkgs = [p.strip() for p in (packages or []) if isinstance(p, str) and p.strip()]
+    if act not in ("add", "remove", "list"):
+        raise ToolError(f"dx_scope failed: invalid action {action!r}; expected 'add', 'remove', or 'list'.")
+    if act in ("add", "remove") and not pkgs:
+        raise ToolError(f"dx_scope failed: action={act!r} requires a non-empty 'packages' list.")
+
+    cfg = load_config()
+    module_pkg = os.environ.get("DX_MODULE_PKG", "com.dynamicxposed").strip() or "com.dynamicxposed"
+    cli_path = _parse_optional_str_env("DX_VECTOR_CLI")
+
+    def _root() -> dict[str, Any]:
+        return vector_scope(
+            "remove" if act == "remove" else act,
+            pkgs,
+            module_pkg,
+            serial=cfg["serial"],
+            adb_bin=cfg["adb_bin"],
+            cli_path=cli_path,
+        )
+
+    root_error: Exception | None = None
+    if mode in ("root", "auto"):
+        try:
+            return _fmt_json(_root())
+        except AdbError as exc:
+            root_error = exc
+            if mode == "root":
+                raise ToolError(f"dx_scope (root) failed: {exc}") from exc
+
+    try:
+        client, _ = ensure_bridge()
+        if act == "list":
+            resp = client.scope()
+        elif act == "add":
+            resp = client.scope(add=pkgs)
+        else:
+            resp = client.scope(remove=pkgs)
+        if root_error is not None and isinstance(resp, dict):
+            resp = {**resp, "note": f"root CLI unavailable ({root_error}); used official requestScope API"}
+        return _fmt_json(resp)
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_scope failed", exc)
+
+
+@_register_tool
+def dx_hook(
+    target: dict[str, Any] | int | str,
+    class_name: str,
+    method: str = "",
+    kind: Literal["method", "ctor"] = "method",
+    params: list[str] | None = None,
+    action: Literal["log", "spoof", "modify_args", "throw", "count"] = "log",
+    return_json: str | None = None,
+    arg_mods: dict[str, Any] | None = None,
+    log_args: bool = True,
+    log_stack: bool = False,
+    once: bool = False,
+    priority: int | None = None,
+    hook_id: str | None = None,
+    when_this_contains: list[str] | None = None,
+    when_arg_contains: dict[str, list[str]] | None = None,
+) -> str:
+    """Install or hot-replace a Java method/constructor hook in target processes. Target accepts dicts like `{"pid": 1234}`, `{"process": "com.example.target"}`, `{"package": "com.example.target"}`, `{"process": "*"}`, or shorthands (`4242`, `"all"`, `"com.example.target"`). Reusing an existing `hook_id` atomically replaces the old hook; `action` is one of `log`, `spoof` (requires JSON literal `return_json` such as `'true'` or `'"val"'`), `modify_args` (requires `arg_mods` such as `{"0": "hacked"}`), `throw`, or `count`; `params=None` hooks all overloads."""
+    try:
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+        cls = class_name.strip()
+        if not cls:
+            raise ValueError("class_name cannot be empty.")
+
+        norm_kind = str(kind).strip().lower()
+        if norm_kind not in ("method", "ctor"):
+            raise ValueError(f"Invalid kind {kind!r}; expected 'method' or 'ctor'.")
+
+        meth = method.strip() if isinstance(method, str) else ""
+        if norm_kind == "method" and not meth:
+            raise ValueError("method name is required when kind='method' (use kind='ctor' for constructors).")
+
+        norm_action = str(action).strip().lower()
+        if norm_action not in ("log", "spoof", "modify_args", "throw", "count"):
+            raise ValueError(
+                f"Invalid action {action!r}; expected one of 'log', 'spoof', 'modify_args', 'throw', 'count'."
+            )
+
+        spec: dict[str, Any] = {
+            "class": cls,
+            "kind": norm_kind,
+            "action": norm_action,
+            "logArgs": bool(log_args),
+            "logStack": bool(log_stack),
+            "logResult": True,
+            "once": bool(once),
+        }
+        if norm_kind == "method":
+            spec["method"] = meth
+        elif meth:
+            spec["method"] = meth
+
+        if hook_id is not None and str(hook_id).strip():
+            spec["id"] = str(hook_id).strip()
+        if params is not None:
+            spec["params"] = [str(p).strip() for p in params if str(p).strip()]
+
+        if return_json is not None:
+            if norm_action == "spoof":
+                try:
+                    json.loads(return_json)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        f"return_json must be a valid JSON literal when action='spoof' "
+                        f"(e.g. 'true', '42', '\"text\"', 'null'), got {return_json!r}"
+                    ) from exc
+            spec["returnJson"] = return_json
+        elif norm_action == "spoof":
+            raise ValueError("action='spoof' requires return_json (a JSON literal such as 'true' or '\"val\"').")
+
+        if arg_mods is not None:
+            if not isinstance(arg_mods, dict):
+                raise ValueError("arg_mods must be a dict mapping argument index strings to replacement values.")
+            spec["argMods"] = {str(k): v for k, v in arg_mods.items()}
+        elif norm_action == "modify_args":
+            raise ValueError("action='modify_args' requires a non-empty arg_mods dict, e.g. {'0': 'newValue'}.")
+
+        if priority is not None:
+            if isinstance(priority, bool) or not isinstance(priority, int):
+                raise ValueError(f"priority must be an integer 0..100, got {priority!r}")
+            if not (0 <= priority <= 100):
+                raise ValueError(f"priority must be between 0 and 100, got {priority}")
+            spec["priority"] = priority
+
+        if when_this_contains is not None:
+            if not isinstance(when_this_contains, list) or not all(isinstance(s, str) for s in when_this_contains):
+                raise ValueError("when_this_contains must be a list of strings")
+            spec["whenThisContains"] = list(when_this_contains)
+        if when_arg_contains is not None:
+            if not isinstance(when_arg_contains, dict):
+                raise ValueError("when_arg_contains must be a dict mapping arg-index strings to list of substrings")
+            clean: dict[str, list[str]] = {}
+            for k, v in when_arg_contains.items():
+                if not isinstance(v, list) or not all(isinstance(s, str) for s in v):
+                    raise ValueError(f"when_arg_contains[{k}] must be a list of strings")
+                clean[str(k)] = list(v)
+            spec["whenArgContains"] = clean
+
+        return _fmt_json(client.hook(norm_target, spec))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_hook failed", exc)
+
+
+@_register_tool
+def dx_unhook(
+    target: dict[str, Any] | int | str,
+    hook_id: str | None = None,
+) -> str:
+    """Remove a hook by `hook_id` (or remove all hooks on matching engines when `hook_id` is null/omitted) from target processes. Target accepts dicts like `{"pid": 1234}`, `{"process": "com.example.target"}`, `{"process": "*"}`, `{"package": "com.example.target"}`, or shorthands (`4242`, `"all"`, `"com.example.target"`)."""
+    try:
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+        hid = hook_id.strip() if isinstance(hook_id, str) and hook_id.strip() else None
+        if hid is None:
+            return _fmt_json(client.cmd(norm_target, "unhook_all"))
+        return _fmt_json(client.unhook(norm_target, hid))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_unhook failed", exc)
+
+
+@_register_tool
+def dx_hooks(
+    target: dict[str, Any] | int | str = "all",
+) -> str:
+    """List active hooks and their hit counts on matching target engines. Target accepts dicts like `{"pid": 1234}`, `{"process": "com.example.target"}`, `{"process": "*"}`, `{"package": "com.example.target"}`, or shorthands (`4242`, `"all"`, `"com.example.target"`)."""
+    try:
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+        return _fmt_json(client.hooks(norm_target))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_hooks failed", exc)
+
+
+@_register_tool
+def dx_eval(
+    target: dict[str, Any] | int | str,
+    source: str | None = None,
+    dex_base64: str | None = None,
+    class_name: str = "DxPayload",
+    args_json: str = "[]",
+    timeout_ms: int = 15000,
+) -> str:
+    """Load and run Java code inside target app processes (in-memory DEX eval). Pass either `source` (Java statements snippet auto-wrapped into `public class DxPayload { public static String run(Context ctx, String argsJson) throws Exception { ... } }`, or a full `DxPayload` class, compiled on host via javac+d8) or precompiled `dex_base64`. Target accepts dicts like `{"pid": 1234}`, `{"process": "com.example.target"}`, `{"process": "*"}`, or shorthands (`4242`, `"all"`, `"com.example.target"`)."""
+    try:
+        client, cfg = ensure_bridge()
+        norm_target = normalize_target(target)
+
+        has_source = source is not None
+        has_dex = dex_base64 is not None
+        if not has_source and not has_dex:
+            raise ValueError("Provide either 'source' (Java code/snippet) or 'dex_base64'.")
+        if has_source and has_dex:
+            raise ValueError("Provide only one of 'source' or 'dex_base64', not both.")
+
+        if not isinstance(args_json, str):
+            raise ValueError("args_json must be a JSON-encoded string (default '[]').")
+        try:
+            json.loads(args_json)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"args_json must be valid JSON text, got {args_json!r}") from exc
+
+        if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or timeout_ms <= 0:
+            raise ValueError(f"timeout_ms must be a positive integer, got {timeout_ms!r}")
+
+        cls_name = class_name.strip() if isinstance(class_name, str) else ""
+        if not cls_name:
+            raise ValueError("class_name cannot be empty.")
+
+        if has_source:
+            compiled_b64 = compile_source_to_dex(
+                source,
+                android_jar=cfg["android_jar"],
+                d8_path=cfg["d8_path"],
+                class_name=cls_name,
+            )
+        else:
+            assert dex_base64 is not None
+            compiled_b64 = dex_base64.strip()
+            if not compiled_b64:
+                raise ValueError("dex_base64 cannot be empty.")
+
+        return _fmt_json(
+            client.eval(
+                norm_target,
+                compiled_b64,
+                class_name=cls_name,
+                method="run",
+                args_json=args_json,
+                timeout_ms=timeout_ms,
+            )
+        )
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_eval failed", exc)
+
+
+@_register_tool
+def dx_load(
+    path: str,
+    target: dict[str, Any] | int | str = "*",
+    id_prefix: str | None = None,
+    args_json: str = "[]",
+    timeout_ms: int = 15000,
+) -> str:
+    """Load a Frida-style script/recipe file into target processes. One file = one call.
+
+    Supported file types (by extension):
+      - `.json`: Recipe with `{"name": "...", "hooks": [spec, ...], "eval": "optional java"}`.
+        Each hook spec matches dx_hook fields (class, method, action, whenThisContains, whenArgContains, etc.).
+        Hook ids are auto-prefixed with the recipe name (or `id_prefix`) to avoid collisions
+        across recipes, so `{"id": "file_exists"}` in `root_bypass.json` installs as
+        `root_bypass.file_exists`. Partial failures do not abort: each hook result is reported
+        individually. After hooks install, the optional top-level `eval` field (Java source) is
+        compiled on-host and run in-process.
+      - `.java`: Pure Java source, compiled+evaluated the same way as dx_eval (returns a String).
+      - `.js`: Frida-style JavaScript with `hook(...)` and `before/after` callbacks, runs embedded via Rhino.
+      - `.dex`: Pre-compiled DEX whose first class defines `static String run(Context, String)`.
+        Use `--class_name` via dx_eval for anything more exotic.
+
+    Example recipes ship under `mcp-server/recipes/` (e.g. `root_bypass.json`). Target accepts
+    dicts like `{"pid": 1234}`, `{"process": "com.example.target"}`, `{"process": "*"}`, or
+    shorthands (`4242`, `"all"`, `"com.example.target"`)."""
+    try:
+        client, cfg = ensure_bridge()
+        norm_target = normalize_target(target)
+
+        file = pathlib.Path(path).expanduser()
+        if not file.is_absolute():
+            file = (pathlib.Path.cwd() / file).resolve()
+        if not file.is_file():
+            raise ValueError(f"file not found: {file}")
+        ext = file.suffix.lower()
+
+        if ext == ".json":
+            try:
+                recipe = json.loads(file.read_text())
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"recipe {file.name} is not valid JSON: {exc}") from exc
+            if not isinstance(recipe, dict):
+                raise ValueError("recipe root must be a JSON object")
+            name = str(recipe.get("name") or file.stem).strip() or file.stem
+            hooks = recipe.get("hooks", [])
+            if not isinstance(hooks, list):
+                raise ValueError("recipe.hooks must be a JSON array")
+            prefix_raw = id_prefix if id_prefix is not None else name
+            prefix = str(prefix_raw).strip()
+            report: dict[str, Any] = {
+                "recipe": name,
+                "file": str(file),
+                "target": norm_target,
+                "hooks": [],
+                "eval": None,
+            }
+            for idx, spec in enumerate(hooks):
+                if not isinstance(spec, dict):
+                    report["hooks"].append({
+                        "index": idx,
+                        "ok": False,
+                        "error": "hook spec must be a JSON object",
+                    })
+                    continue
+                spec_out = dict(spec)
+                base_id = str(spec_out.get("id") or f"h{idx}").strip()
+                spec_out["id"] = f"{prefix}.{base_id}" if prefix else base_id
+                try:
+                    r = client.hook(norm_target, spec_out)
+                except Exception as exc:
+                    report["hooks"].append({
+                        "id": spec_out["id"],
+                        "ok": False,
+                        "error": str(exc),
+                    })
+                    continue
+                report["hooks"].append({"id": spec_out["id"], "result": r})
+
+            eval_src = recipe.get("eval")
+            if isinstance(eval_src, str) and eval_src.strip():
+                try:
+                    compiled_b64 = compile_source_to_dex(
+                        eval_src,
+                        android_jar=cfg["android_jar"],
+                        d8_path=cfg["d8_path"],
+                        class_name="DxPayload",
+                    )
+                    report["eval"] = client.eval(
+                        norm_target,
+                        compiled_b64,
+                        class_name="DxPayload",
+                        method="run",
+                        args_json=args_json,
+                        timeout_ms=timeout_ms,
+                    )
+                except Exception as exc:
+                    report["eval"] = {"ok": False, "error": str(exc)}
+            return _fmt_json(report)
+
+        if ext == ".java":
+            source = file.read_text()
+            if not source.strip():
+                raise ValueError(f"java script {file.name} is empty")
+            compiled_b64 = compile_source_to_dex(
+                source,
+                android_jar=cfg["android_jar"],
+                d8_path=cfg["d8_path"],
+                class_name="DxPayload",
+            )
+            return _fmt_json(
+                client.eval(
+                    norm_target,
+                    compiled_b64,
+                    class_name="DxPayload",
+                    method="run",
+                    args_json=args_json,
+                    timeout_ms=timeout_ms,
+                )
+            )
+
+        if ext == ".js":
+            source = file.read_text()
+            if not source.strip():
+                raise ValueError(f"js script {file.name} is empty")
+            prefix_raw = id_prefix if id_prefix is not None else file.stem
+            prefix = str(prefix_raw).strip()
+            return _fmt_json(
+                client.load_js(
+                    norm_target,
+                    source,
+                    prefix=prefix,
+                    timeout_ms=timeout_ms,
+                )
+            )
+
+        if ext == ".dex":
+            raw = file.read_bytes()
+            if not raw:
+                raise ValueError(f"dex file {file.name} is empty")
+            return _fmt_json(
+                client.eval(
+                    norm_target,
+                    base64.b64encode(raw).decode("ascii"),
+                    class_name="DxPayload",
+                    method="run",
+                    args_json=args_json,
+                    timeout_ms=timeout_ms,
+                )
+            )
+
+        raise ValueError(
+            f"unsupported file extension {ext!r}; "
+            "use .json (recipe), .js (Frida-style JS), .java (eval source), or .dex (precompiled)"
+        )
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_load failed", exc)
+
+
+@_register_tool
+def dx_events(
+    since_ts: int = 0,
+    limit: int = 100,
+    clear: bool = False,
+) -> str:
+    """Read buffered hook_hit/log/error/eval/system events from the bridge ring buffer (`since_ts` is exclusive event timestamp ms, default last `limit` events), or clear all buffered events when `clear=True`."""
+    try:
+        client, _ = ensure_bridge()
+        if clear:
+            return _fmt_json(client.clear_events())
+        if isinstance(since_ts, bool) or not isinstance(since_ts, int) or since_ts < 0:
+            raise ValueError(f"since_ts must be a non-negative integer, got {since_ts!r}")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+            raise ValueError(f"limit must be a positive integer, got {limit!r}")
+        return _fmt_json(client.events(since=since_ts, limit=limit))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_events failed", exc)
+
+
+@_register_tool
+def dx_hot_reload(pid: int | None = None) -> str:
+    """Trigger LSPosed API 102 module hot-reload for a single target process (`pid=1234`) or all live target processes (`pid=None`). Returns per-process reload status (`SUCCEEDED`, `FAILED`, `UNSUPPORTED`, `IN_PROGRESS`, or `PROCESS_DIED`)."""
+    try:
+        client, _ = ensure_bridge()
+        if pid is not None:
+            if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+                raise ValueError(f"pid must be a positive integer or None, got {pid!r}")
+        return _fmt_json(client.hot_reload(pid=pid))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_hot_reload failed", exc)
+
+
+def main() -> None:
+    """Run the DynamicXposed MCP server over stdio."""
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

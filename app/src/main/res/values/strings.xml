@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Yuki</string>
+    <string name="app_tagline">Silent like snow</string>
+    <string name="module_description">Yuki (雪) — dynamic hook engine for LSPosed: Frida-style hot-swap hooks, live code eval and hot reload, driven by an MCP bridge. Silent like snow. Made for the Reverser.ID community.</string>
+    <string name="community_name">Reverser.ID</string>
+    <string name="community_tagline">Indonesian Reverse Engineering Community</string>
+    <string name="community_url">https://reverser.id</string>
+</resources>

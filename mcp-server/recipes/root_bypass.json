@@ -1,0 +1,95 @@
+{
+  "name": "root_bypass",
+  "description": "Hide common root indicators from apps that scan the filesystem (File.exists), shell out to su/magisk (Runtime.exec), or read system properties / build tags. Conditional: only matches real root paths, leaves regular app files alone.",
+  "hooks": [
+    {
+      "id": "file_exists",
+      "class": "java.io.File",
+      "method": "exists",
+      "params": [],
+      "action": "spoof",
+      "returnJson": "false",
+      "whenThisContains": [
+        "/su",
+        "magisk",
+        "Superuser",
+        "busybox",
+        "daemonsu",
+        "koushikdutta",
+        ".ext/.su",
+        "/sbin/.magisk",
+        "/data/adb/magisk",
+        "/data/adb/ksu",
+        "/data/adb/apatch"
+      ],
+      "logArgs": false
+    },
+    {
+      "id": "file_canExecute",
+      "class": "java.io.File",
+      "method": "canExecute",
+      "params": [],
+      "action": "spoof",
+      "returnJson": "false",
+      "whenThisContains": [
+        "/su",
+        "magisk",
+        "busybox",
+        "daemonsu",
+        ".ext/.su"
+      ],
+      "logArgs": false
+    },
+    {
+      "id": "runtime_exec_str",
+      "class": "java.lang.Runtime",
+      "method": "exec",
+      "params": ["java.lang.String"],
+      "action": "throw",
+      "returnJson": "\"command not found\"",
+      "whenArgContains": {
+        "0": [
+          "su",
+          "which su",
+          "magisk",
+          "busybox",
+          "/system/bin/su",
+          "/system/xbin/su",
+          "mount -o",
+          "getprop ro.build.tags"
+        ]
+      },
+      "logArgs": true
+    },
+    {
+      "id": "runtime_exec_arr",
+      "class": "java.lang.Runtime",
+      "method": "exec",
+      "params": ["[Ljava.lang.String;"],
+      "action": "throw",
+      "returnJson": "\"command not found\"",
+      "whenArgContains": {
+        "0": [
+          "su",
+          "magisk",
+          "busybox",
+          "/system/bin/su",
+          "/system/xbin/su"
+        ]
+      },
+      "logArgs": true
+    },
+    {
+      "id": "sysprop_get",
+      "class": "android.os.SystemProperties",
+      "method": "get",
+      "params": ["java.lang.String"],
+      "action": "spoof",
+      "returnJson": "\"release-keys\"",
+      "whenArgContains": {
+        "0": ["ro.build.tags", "ro.debuggable", "ro.secure"]
+      },
+      "logArgs": true
+    }
+  ]
+}
