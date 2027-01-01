@@ -881,13 +881,32 @@ private fun HeroCard(
         cornerRadius = 22.dp,
         insideMargin = PaddingValues(0.dp),
     ) {
+        val surface = MiuixTheme.colorScheme.background
+        val isDark = surface.red + surface.green + surface.blue < 1.5f
+        val bannerRes = if (isDark) R.drawable.banner_soft_dark else R.drawable.banner_soft
+        val scrimColors = if (isDark) {
+            listOf(
+                Color(0xFF14171A),
+                Color(0xF214171A),
+                Color(0x0014171A),
+            )
+        } else {
+            listOf(
+                Color(0xFFFFFFFF),
+                Color(0xF2FFFFFF),
+                Color(0x00FFFFFF),
+            )
+        }
+        val pillContainer = if (isDark) Color(0xFF2B3626) else DxColors.Blush
+        val pillInk = if (isDark) Color(0xFFB9C9A0) else DxColors.BrandRedDeep
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(168.dp),
         ) {
             Image(
-                painter = painterResource(R.drawable.banner_soft),
+                painter = painterResource(bannerRes),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.CenterEnd,
@@ -896,15 +915,7 @@ private fun HeroCard(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color(0xFFFFFFFF),
-                                Color(0xF2FFFFFF),
-                                Color(0x00FFFFFF),
-                            ),
-                        ),
-                    ),
+                    .background(Brush.horizontalGradient(colors = scrimColors)),
             )
             Column(
                 modifier = Modifier
@@ -929,7 +940,7 @@ private fun HeroCard(
                 Box(
                     modifier = Modifier
                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
-                        .background(DxColors.Blush)
+                        .background(pillContainer)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -944,7 +955,7 @@ private fun HeroCard(
                             text = if (serviceBound) "API ${apiVersion ?: 102} ready" else "Waiting for service",
                             style = MiuixTheme.textStyles.footnote2,
                             fontWeight = FontWeight.SemiBold,
-                            color = DxColors.BrandRedDeep,
+                            color = pillInk,
                         )
                     }
                 }
