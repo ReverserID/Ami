@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.dynamicxposed.app.bridge.BridgeController
 import com.dynamicxposed.app.ui.components.ChipFlowRow
 import com.dynamicxposed.app.ui.components.DxIcons
-import com.dynamicxposed.app.ui.components.EditorialSectionHeader
+import com.dynamicxposed.app.ui.components.SimpleSectionHeader
 import com.dynamicxposed.app.ui.components.EmptyStateCard
 import com.dynamicxposed.app.ui.components.InlineBanner
 import com.dynamicxposed.app.ui.components.InfoChip
@@ -124,7 +124,7 @@ fun TargetsPage(
         contentPadding = contentPadding,
     ) {
         item(key = "live_engines_header") {
-            EditorialSectionHeader(overline = "YUKI · 雪", title = "Live engines")
+            SimpleSectionHeader(title = "Live engines")
         }
 
         if (!serviceBound && sortedEngines.isEmpty()) {
@@ -170,7 +170,7 @@ fun TargetsPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                EditorialSectionHeader(overline = "YUKI · 雪", title = "LSPosed targets")
+                SimpleSectionHeader(title = "LSPosed targets")
                 Row(
                     modifier = Modifier.padding(end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -212,7 +212,7 @@ fun TargetsPage(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
-                    cornerRadius = CardDefaults.CornerRadius,
+                    cornerRadius = 22.dp,
                     insideMargin = PaddingValues(16.dp),
                 ) {
                     Text(
@@ -235,7 +235,7 @@ fun TargetsPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp),
-                    cornerRadius = CardDefaults.CornerRadius,
+                    cornerRadius = 22.dp,
                     insideMargin = PaddingValues(16.dp),
                 ) {
                     runningTargets.forEachIndexed { index, target ->
@@ -321,7 +321,7 @@ private fun EngineRegCard(
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 10.dp),
-        cornerRadius = CardDefaults.CornerRadius,
+        cornerRadius = 22.dp,
         insideMargin = PaddingValues(16.dp),
     ) {
         val headerInteraction = remember { MutableInteractionSource() }
