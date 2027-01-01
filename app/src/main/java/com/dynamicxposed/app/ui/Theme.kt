@@ -49,12 +49,14 @@ object DxColors {
     val InkSoft = Color(0xFF6B7363)
     val Hairline = Color(0xFFE2E7D8)
     val Blush = Color(0xFFE6EFD7)
+    /** Warm near-white used for elevated cards on the ivory paper. */
+    val CardSurface = Color(0xFFFFFCF6)
 
     /** Muted semantic accents. */
     val SoftSage = Color(0xFF6B7D46)
-    val WarmAmber = Color(0xFFCA8A3C)
-    val MutedLavender = Color(0xFF8C9AB0)
-    val CalmBlue = Color(0xFF5E7A82)
+    val WarmAmber = Color(0xFF8A9564)
+    val MutedLavender = Color(0xFF7F8F79)
+    val CalmBlue = Color(0xFF6A7A5C)
     val SoftError = Color(0xFFB85C5C)
 
     // Stable aliases used across existing components — all now semantically aligned with the sage palette.

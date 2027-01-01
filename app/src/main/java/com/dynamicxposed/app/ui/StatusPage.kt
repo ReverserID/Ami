@@ -986,7 +986,7 @@ private fun QuickActionsGrid(
                 label = "Rotate token",
                 caption = "New X-DX-Token",
                 onClick = onRegenerateToken,
-                accent = DxColors.CalmBlue,
+                accent = DxColors.SoftSage,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -1000,7 +1000,7 @@ private fun QuickActionsGrid(
                 label = "Targets",
                 caption = "Live engines",
                 onClick = { },
-                accent = DxColors.WarmAmber,
+                accent = DxColors.SoftSage,
                 enabled = false,
                 modifier = Modifier.weight(1f),
             )
@@ -1009,7 +1009,7 @@ private fun QuickActionsGrid(
                 label = "Console",
                 caption = "Live events",
                 onClick = { },
-                accent = DxColors.MutedLavender,
+                accent = DxColors.SoftSage,
                 enabled = false,
                 modifier = Modifier.weight(1f),
             )
