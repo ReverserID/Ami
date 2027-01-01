@@ -16,3 +16,6 @@ dist/
 
 # Local APK staging (releases ship via GitHub assets)
 release/
+
+# Release keystore — private key + passwords. NEVER commit.
+keystore/

@@ -1,6 +1,20 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+// Release signing: look for the keystore at <repo>/keystore/ami-release.keystore
+// + read passwords from keystore/ami-release.passwords (never committed).
+// Falls back to the debug key when the keystore file is not present (CI / fresh clone).
+val repoRoot = rootProject.projectDir
+val releaseKeystore = repoRoot.resolve("keystore/ami-release.keystore")
+val releasePasswords = repoRoot.resolve("keystore/ami-release.passwords")
+val releaseSigningAvailable = releaseKeystore.exists() && releasePasswords.exists()
+val releaseKeystoreProps = Properties().apply {
+    if (releaseSigningAvailable) FileInputStream(releasePasswords).use { load(it) }
 }
 
 android {
@@ -20,12 +34,23 @@ android {
         versionName = "1.0"
     }
 
+    if (releaseSigningAvailable) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = releaseKeystoreProps.getProperty("storePassword")
+                keyAlias = "ami"
+                keyPassword = releaseKeystoreProps.getProperty("storePassword") // PKCS12 ignores separate key password
+            }
+        }
+    }
+
     buildTypes {
         release {
             // Engine/entry classes are referenced reflectively by LSPosed — no shrinking/renaming in v1.
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs["debug"]
+            signingConfig = if (releaseSigningAvailable) signingConfigs["release"] else signingConfigs["debug"]
         }
     }
 
