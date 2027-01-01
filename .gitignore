@@ -13,6 +13,7 @@ build/
 *.egg-info/
 dist/
 *.egg
+__pycache__/
 
 # Local APK staging (releases ship via GitHub assets)
 release/
