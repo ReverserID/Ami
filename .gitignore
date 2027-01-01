@@ -1,14 +1,18 @@
-.gradle/
-build/
-local.properties
-.idea/
 *.iml
+.gradle
+/local.properties
+.idea/
 .DS_Store
-__pycache__/
-*.pyc
+build/
+/captures
+.externalNativeBuild
+.cxx
 .venv/
 
 # Python build / packaging artifacts
 *.egg-info/
 dist/
 *.egg
+
+# Local APK staging (releases ship via GitHub assets)
+release/
