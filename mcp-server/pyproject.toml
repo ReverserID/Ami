@@ -1,16 +1,57 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "dynamicxposed-mcp"
 version = "0.1.0"
-description = "Host-side MCP server for DynamicXposed Android dynamic hooking"
+description = "Host-side MCP server for Ami — Frida-style dynamic hooking for LSPosed, driven by MCP"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+authors = [
+    { name = "Reverser.ID", email = "re@reverser.id" },
+]
+keywords = [
+    "mcp",
+    "model-context-protocol",
+    "android",
+    "xposed",
+    "lsposed",
+    "libxposed",
+    "frida",
+    "reverse-engineering",
+    "hooking",
+    "instrumentation",
+    "root-bypass",
+    "reverser-id",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development :: Debuggers",
+    "Topic :: System :: Monitoring",
+]
 dependencies = [
     "mcp>=1.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/ReverserID/Ami"
+Repository = "https://github.com/ReverserID/Ami"
+Issues = "https://github.com/ReverserID/Ami/issues"
+Documentation = "https://github.com/ReverserID/Ami#readme"
+Community = "https://reverser.id"
 
 [project.scripts]
 dxmcp = "dxmcp.server:main"
@@ -18,3 +59,4 @@ dxmcp = "dxmcp.server:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["dxmcp*"]
+

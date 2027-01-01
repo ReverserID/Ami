@@ -12,6 +12,7 @@
 [![libxposed](https://img.shields.io/badge/libxposed-API%20102-5D6B3F?style=flat-square)](https://github.com/libxposed/api)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-5D6B3F?style=flat-square)](#requirements)
 [![License](https://img.shields.io/badge/license-MIT-5D6B3F?style=flat-square)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/dynamicxposed-mcp?color=5D6B3F&style=flat-square&label=dxmcp)](https://pypi.org/project/dynamicxposed-mcp/)
 
 </div>
 
@@ -99,11 +100,11 @@ MCP client ── stdio ── dxmcp ── LAN / adb forward ── bridge HTTP
 
 1. Install the APK. Enable **DynamicXposed** in your Xposed manager (Vector / LSPosed ≥ 2.1.0 / libxposed API 102).
 2. Open the **Ami** app once. It binds the Xposed service, starts the bridge on `127.0.0.1:8791` and generates the auth token (Status page → Auth Token).
-3. On host, install the MCP server from this repo (not on PyPI yet):
+3. On host, install the MCP server:
    ```bash
-   cd mcp-server && pip install -e .
+   pip install dynamicxposed-mcp
    ```
-   This installs the `dxmcp` CLI entrypoint.
+   Or from this repo: `cd mcp-server && pip install -e .`. Either installs the `dxmcp` CLI entrypoint.
 4. Connect your MCP client (Claude Desktop, Codex, any MCP-speaking agent) to `dxmcp`:
    ```json
    {
