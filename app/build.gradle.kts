@@ -18,7 +18,7 @@ val releaseKeystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "com.dynamicxposed"
+    namespace = "io.github.reverserid.ami"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -27,7 +27,7 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.dynamicxposed"
+        applicationId = "io.github.reverserid.ami"
         minSdk = 26
         targetSdk = 37
         versionCode = 1

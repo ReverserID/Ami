@@ -31,7 +31,7 @@
              the hook engine runs under arbitrary target-app UIDs; calls carry cmd_secret auth. -->
         <provider
             android:name=".provider.DxStateProvider"
-            android:authorities="com.dynamicxposed.state"
+            android:authorities="io.github.reverserid.ami.state"
             android:exported="true" />
 
         <service

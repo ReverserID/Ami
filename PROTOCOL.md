@@ -3,7 +3,7 @@
 Single APK = LSPosed module (libxposed API 102) + bridge app (MIUIX Compose UI) + embedded HTTP bridge.
 Host side = Python MCP server (stdio) that talks to the bridge over `adb forward`.
 
-Package / applicationId: `com.dynamicxposed`
+Package / applicationId: `io.github.reverserid.ami`
 
 > **v1.1 change (verified against libxposed 102 javadoc):** remote preferences are READ-ONLY in hooked
 > apps (`XposedInterface.getRemotePreferences`: "Note that those are read-only in hooked apps") and
@@ -11,19 +11,19 @@ Package / applicationId: `com.dynamicxposed`
 > It now uses an exported ContentProvider in the module app (classic Xposed pattern). Remote prefs are
 > used only app→engine (`dx_cmd`), which is the officially supported direction.
 
-## 1. Components & packages (Kotlin root: `com.dynamicxposed`)
+## 1. Components & packages (Kotlin root: `io.github.reverserid.ami`)
 
 | Piece | Package | Runs in |
 |---|---|---|
-| Xposed entry (single class!) + hook engine | `com.dynamicxposed.module`, `com.dynamicxposed.module.engine` | target app processes (injected by LSPosed) |
-| State provider (engine→app ingress) | `com.dynamicxposed.provider` | module app process |
-| Shared protocol constants + JSON helpers | `com.dynamicxposed.proto` | both |
-| Bridge HTTP server + command router | `com.dynamicxposed.app.bridge` | module app process |
-| XposedService repository | `com.dynamicxposed.app.service` | module app process |
-| MIUIX UI | `com.dynamicxposed.app`, `com.dynamicxposed.app.ui` | module app process |
+| Xposed entry (single class!) + hook engine | `io.github.reverserid.ami.module`, `io.github.reverserid.ami.module.engine` | target app processes (injected by LSPosed) |
+| State provider (engine→app ingress) | `io.github.reverserid.ami.provider` | module app process |
+| Shared protocol constants + JSON helpers | `io.github.reverserid.ami.proto` | both |
+| Bridge HTTP server + command router | `io.github.reverserid.ami.app.bridge` | module app process |
+| XposedService repository | `io.github.reverserid.ami.app.service` | module app process |
+| MIUIX UI | `io.github.reverserid.ami.app`, `io.github.reverserid.ami.app.ui` | module app process |
 | MCP server | `mcp-server/dxmcp` (Python) | host |
 
-**Single-entry rule:** `java_init.list` contains exactly ONE class: `com.dynamicxposed.module.DynamicXposedModule`. Required for API 102 hot reload.
+**Single-entry rule:** `java_init.list` contains exactly ONE class: `io.github.reverserid.ami.module.DynamicXposedModule`. Required for API 102 hot reload.
 
 ## 2. Cross-process transport (app ↔ hooked processes)
 
@@ -37,9 +37,9 @@ Package / applicationId: `com.dynamicxposed`
 
 ### 2.2 engine → app: exported ContentProvider `DxStateProvider` (v1.1)
 
-Authority: `com.dynamicxposed.state`, class `com.dynamicxposed.provider.DxStateProvider`, `android:exported="true"`, no permission required (the engine runs under arbitrary target-app UIDs, so no permission can gate it — see auth below). Provider is a THIN shell: parse `call(method, arg, extras)`, delegate to `BridgeController.handleProviderCall(method, extras): Bundle`, return its result.
+Authority: `io.github.reverserid.ami.state`, class `io.github.reverserid.ami.provider.DxStateProvider`, `android:exported="true"`, no permission required (the engine runs under arbitrary target-app UIDs, so no permission can gate it — see auth below). Provider is a THIN shell: parse `call(method, arg, extras)`, delegate to `BridgeController.handleProviderCall(method, extras): Bundle`, return its result.
 
-Engine calls it via `context.contentResolver.call(Uri.parse("content://com.dynamicxposed.state"), method, null, extras)`. All extras keys below are Strings unless noted.
+Engine calls it via `context.contentResolver.call(Uri.parse("content://io.github.reverserid.ami.state"), method, null, extras)`. All extras keys below are Strings unless noted.
 
 Auth: the app generates `cmd_secret` (32 url-safe chars, SecureRandom) on first start, stores it in app-local prefs `dx_bridge`/`cmd_secret`, and mirrors it into remote prefs `dx_cmd` key `secret` (app→engine direction is secure: only the module app can write its own remote prefs, and only the module's hooked processes can read them). Every provider call carries `extras["secret"]`. The provider validates it constant-time against the stored secret. Bootstrap: if the app has no stored secret yet (provider call itself cold-starts the app process → secret gets generated in `App.onCreate` before `handleProviderCall` runs), `register` is accepted without secret; all other methods require it. Engine reads `secret` from `dx_cmd` prefs at call time (they are readable hooked-side); if it has no secret, it sends `register` without one and retries every 2 s on failure.
 
@@ -154,7 +154,7 @@ public class DxPayload {
     public static String run(android.content.Context ctx, String argsJson) throws Exception { … }
 }
 ```
-Engine loads with `InMemoryDexClassLoader(bytes, appClassLoader)`, invokes `run` with the target app `Context` (via `ActivityThread.currentApplication()` reflection, may be null → payload must tolerate) and `argsJson` from the command. Return value → `data.result`. Payload `System.out` not captured; engine exposes `com.dynamicxposed.module.engine.EvalLog.line(String)` static — payload may call it; lines → `data.logs`.
+Engine loads with `InMemoryDexClassLoader(bytes, appClassLoader)`, invokes `run` with the target app `Context` (via `ActivityThread.currentApplication()` reflection, may be null → payload must tolerate) and `argsJson` from the command. Return value → `data.result`. Payload `System.out` not captured; engine exposes `io.github.reverserid.ami.module.engine.EvalLog.line(String)` static — payload may call it; lines → `data.logs`.
 
 ## 5. Bridge HTTP API (device, `127.0.0.1`, default port **8791**)
 
@@ -235,7 +235,7 @@ object BridgeController {
 - Deps: `compileOnly(libs.libxposed.api)`, `implementation(libs.libxposed.service)`, `implementation(libs.miuix.ui.android)`, `implementation(libs.miuix.preference.android)`, `implementation(libs.miuix.icons.symbol.android)`, `implementation(libs.androidx.activity.compose)`, `implementation(libs.androidx.core.ktx)`. Bridge server is dependency-free ServerSocket. `org.json` from Android SDK.
 - `packaging { resources { merges += "META-INF/xposed/*" } }`.
 - Release: `isMinifyEnabled = false` (v1; engine classes must not be stripped/renamed — referenced reflectively by LSPosed). Signed with debug config for sideload.
-- Manifest: INTERNET permission, `android:label`, `android:description`, launcher activity `.app.MainActivity` exported, `android:theme="@style/Theme.DynamicXposed"`, application class `.app.App`, and (v1.1): `<provider android:name=".provider.DxStateProvider" android:authorities="com.dynamicxposed.state" android:exported="true"/>`.
+- Manifest: INTERNET permission, `android:label`, `android:description`, launcher activity `.app.MainActivity` exported, `android:theme="@style/Theme.DynamicXposed"`, application class `.app.App`, and (v1.1): `<provider android:name=".provider.DxStateProvider" android:authorities="io.github.reverserid.ami.state" android:exported="true"/>`.
 - module app is NOT hooked by itself (modern API) — no special handling.
 
 ## 9. UI (MIUIX 0.9.5-rc08, HyperOS style) — slice contract

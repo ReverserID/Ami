@@ -148,7 +148,7 @@ try {
 
 // ------------------------------------------------------------ 5. PackageManager filter
 var ROOT_PKG_HINTS = [
-  "com.dynamicxposed", "com.topjohnwu.magisk", "com.sukisu",
+  "io.github.reverserid.ami", "com.topjohnwu.magisk", "com.sukisu",
   "me.weishu.kernelsu", "org.lsposed", "org.matrix.vector",
   "eu.chainfire.supersu", "com.kingroot", "com.koushikdutta.superuser",
   "com.noshufou.android.su", "com.thirdparty.superuser",

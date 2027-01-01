@@ -211,7 +211,7 @@ def dx_scope(
         raise ToolError(f"dx_scope failed: action={act!r} requires a non-empty 'packages' list.")
 
     cfg = load_config()
-    module_pkg = os.environ.get("DX_MODULE_PKG", "com.dynamicxposed").strip() or "com.dynamicxposed"
+    module_pkg = os.environ.get("DX_MODULE_PKG", "io.github.reverserid.ami").strip() or "io.github.reverserid.ami"
     cli_path = _parse_optional_str_env("DX_VECTOR_CLI")
 
     def _root() -> dict[str, Any]:

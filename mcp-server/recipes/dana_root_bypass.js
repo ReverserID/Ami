@@ -149,7 +149,7 @@ var ROOT_PKGS = [
   "com.amphoras.hidemyroot",
   "com.formyhm.hideroot",
   // Us
-  "com.dynamicxposed"
+  "io.github.reverserid.ami"
 ];
 function isRootPkg(name) {
   if (name == null) return false;

@@ -4,7 +4,7 @@
 
 First public release.
 
-### App (`com.dynamicxposed`)
+### App (`io.github.reverserid.ami`)
 
 - libxposed **API 102** module targeting LSPosed ≥ 2.1.0 (JingMatrix Vector 2.2+ recommended).
 - Embedded HTTP bridge on `127.0.0.1:8791` with bearer-token auth (rotatable from the UI).
@@ -14,7 +14,7 @@ First public release.
   - **Targets** — live engines per target process.
   - **Console** — streamed hook hits, logs, errors, eval results.
   - **Settings** — bridge config, scope, token rotation, about.
-- In-module engine (`com.dynamicxposed.module.engine`):
+- In-module engine (`io.github.reverserid.ami.module.engine`):
   - Live hook install / replace / remove via libxposed `HookHandle`.
   - Rhino `.js` recipe runner with `hook({…, before, after})` DSL and `inv.replace`/`inv.throw`/`inv.throwAs` callbacks.
   - In-process Java eval (`.java` → host-side `javac`+`d8` → push → run inside target).

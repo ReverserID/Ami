@@ -1,0 +1,368 @@
+---
+name: ami
+description: Live dynamic hooking on Android via the Ami LSPosed module. Install, replace, or remove Java/Kotlin method hooks at runtime; run in-process Java eval, load Rhino .js recipes, hot-reload the module, stream hook events and errors — all from an MCP host. Use when the user wants to hook a method, spoof a return value, count callsites, dump arguments, bypass root/ssl/integrity checks, modify an Android app's behaviour without rebuilding it, explore a live process's classes and methods, or ship a reusable recipe. Ami is the Android app (LSPosed module, API 102) and `dxmcp` is the Python MCP server that drives it. Paired transports: `dx_hook` install/replace/remove, `dx_unhook` remove, `dx_hooks` list, `dx_eval` run Java, `dx_load` run a recipe file, `dx_hot_reload` reload the module without restarting the target, `dx_events` tail hook hits/logs/errors, `dx_scope` add/remove target packages, `dx_targets` list live engines, `dx_status` inspect the bridge.
+---
+
+# Ami — live dynamic hooking for LSPosed
+
+Ami (網, "net") is an LSPosed API-102 module with an HTTP bridge and a Python MCP server (`dxmcp`). The AI agent drives the module from the host over MCP — no ADB shell, no script files on the device, no app rebuild.
+
+This skill is the AI's playbook. Read it before using any `dx_*` tool.
+
+## How Ami fits together
+
+```
+host (this AI, via MCP) ─┐
+                         │ dx_* tools
+                         ▼
+             Python dxmcp server (stdio MCP)
+                         │
+                         │ HTTP on port 8791 (configurable)
+                         ▼
+            Ami bridge service (Android, in the module process)
+                         │
+                         │ IPC over ContentProvider
+                         ▼
+          Ami engines (one per target app process, loaded by LSPosed)
+                         │
+                         │ LSPlant hook install / Rhino eval / libxposed hot-reload
+                         ▼
+                    Target app process
+```
+
+Every `dx_*` call ends up inside the **target app's own process**, running on its ART. The engine is what actually installs the hook or runs the Java snippet.
+
+## 1 — Check the bridge is alive
+
+ALWAYS start a session with `dx_status`. It confirms:
+- `framework` — which LSPosed/Vector variant is loaded, API 102.
+- `bridge` — host/port, whether the keep-alive service is up.
+- `scope` — which target packages Ami is allowed into.
+- `engines` — which target processes currently have a live Ami engine.
+
+If `framework` is missing: the module is not enabled in LSPosed Manager (Settings → Modules → Ami → on). Tell the user, stop.
+
+If `bridge.bound = false`: the Ami app was force-killed. Tell the user to re-open the app (the keep-alive service binds on launch).
+
+## 2 — Pick a target process
+
+Use `dx_targets` to list every running process with a live Ami engine. Each entry has:
+- `pid` — OS process id.
+- `process` — the full process name (`com.app.pkg`, or `com.app.pkg:remote` for a sub-process).
+- `package` — the parent package.
+- `alive` — whether the engine is still responsive.
+
+All `dx_*` mutation tools take a `target` selector. Pass ONE of:
+
+```json
+{"pid": 1234}                      // one specific process
+{"process": "com.example.app"}     // one process by name
+{"package": "com.example.app"}     // every process of that package
+{"process": "*"}                   // every live engine
+```
+
+Prefer `process` or `pid` when you can — `package` fans out to every sub-process (`:push`, `:remote`, …) which is usually not what you want.
+
+## 3 — Add a target package to the scope
+
+Ami can only load into packages that are in its LSPosed scope. If `dx_status` shows the package is NOT in `scope.packages`, call:
+
+```
+dx_scope action="add" packages=["com.example.app"]
+```
+
+After scoping, the user MUST cold-start the target app (force-stop then open). LSPosed only injects at process creation. `dx_targets` will then show the new engine.
+
+Modes:
+- `mode="auto"` (default) — tries `root` first, falls back to `request`.
+- `mode="root"` — edits the scope via the Vector root CLI (instant, no dialog). Needs a rooted device.
+- `mode="request"` — files a scope-change request the user has to approve in the Ami UI.
+
+## 4 — Install a hook
+
+The single most common operation. `dx_hook` installs a Java/Kotlin method hook in a target process.
+
+### Minimum: just log every call
+
+```
+dx_hook
+  target={"process": "com.example.app"}
+  class_name="com.example.login.LoginActivity"
+  method="onLogin"
+  action="log"
+  log_args=true
+```
+
+The hook fires on every call. `dx_events` surfaces each hit as a `hook_hit` event with its arguments rendered.
+
+### Spoof a return value
+
+```
+dx_hook
+  target={"process": "com.example.app"}
+  class_name="com.example.security.RootChecker"
+  method="isRooted"
+  action="spoof"
+  return_json="false"
+```
+
+`return_json` is JSON. Booleans `true`/`false`, numbers `42`, strings `"text"`, `null`. No native-object return types — use a `.js` recipe for that.
+
+### Throw from the hook
+
+```
+dx_hook
+  target={"process": "com.example.app"}
+  class_name="com.example.api.ApiClient"
+  method="checkIntegrity"
+  action="throw"
+```
+
+Throws `java.lang.SecurityException("Ami: blocked")` at every call.
+
+### Count hits without side effects
+
+```
+dx_hook
+  target={"process": "com.example.app"}
+  class_name="com.example.Util"
+  method="anyCall"
+  action="count"
+```
+
+No logging, no side effects — the hook just bumps the `dx_hooks` hit counter. Use to confirm a method is reached.
+
+### Hook a constructor
+
+```
+dx_hook
+  target={"process": "com.example.app"}
+  class_name="com.example.db.DbClient"
+  kind="ctor"
+  action="log"
+  log_args=true
+```
+
+`method` is ignored when `kind="ctor"`. Matches every constructor of the class.
+
+### Narrow to a specific overload (params)
+
+If the class has multiple overloads of the method, pass `params` to disambiguate:
+
+```
+dx_hook
+  class_name="com.example.Util"
+  method="parse"
+  params=["java.lang.String", "int"]
+  action="log"
+```
+
+Omit `params` to hook **every** overload matching the name.
+
+### Narrow by argument value (when_arg_contains)
+
+Only fire when `arg[0]` contains a substring:
+
+```
+dx_hook
+  class_name="com.example.net.HttpClient"
+  method="get"
+  action="log"
+  when_arg_contains={"0": "/api/login"}
+```
+
+Or only fire when `this` contains a substring (useful for named instances):
+
+```
+dx_hook
+  class_name="com.example.account.Account"
+  method="getEmail"
+  action="log"
+  when_this_contains=["@example.com"]
+```
+
+### Modify one argument in place
+
+```
+dx_hook
+  class_name="com.example.net.HttpClient"
+  method="get"
+  action="modify_args"
+  arg_mods={"0": "\"/api/login?impersonate=1\""}
+```
+
+`arg_mods` keys are arg indexes (as strings). Each value is a JSON literal. Modified args flow into the original method.
+
+### Listen once, then auto-remove
+
+```
+dx_hook
+  class_name="com.example.Util"
+  method="init"
+  once=true
+  action="log"
+```
+
+`once=true` removes the hook the first time it fires.
+
+### Stable hook id
+
+Pass `hook_id` to make the hook reusable and idempotent. Re-installing the same id replaces the existing hook in place:
+
+```
+dx_hook
+  class_name="com.example.RootChecker"
+  method="isRooted"
+  hook_id="root_isRooted"
+  action="spoof"
+  return_json="false"
+```
+
+## 5 — Remove a hook
+
+```
+dx_unhook target={"pid": 1234} hook_id="root_isRooted"
+```
+
+Omit `hook_id` to remove EVERY hook on the matching engines.
+
+## 6 — List active hooks + hit counts
+
+```
+dx_hooks target={"process": "*"}
+```
+
+Returns every live hook across every engine, with per-hook hit counters. Use to confirm a hook is installed and that it fires.
+
+## 7 — Run Java inside the target
+
+For one-shot introspection (class lookups, field reads, reflection) that a hook cannot cover:
+
+```
+dx_eval
+  target={"pid": 1234}
+  source="
+    Class<?> c = Class.forName(\"com.example.Config\");
+    Object inst = c.getMethod(\"get\").invoke(null);
+    return inst.toString();
+  "
+```
+
+The `source` is wrapped in `public class DxPayload { public static String run(Context ctx, Object... args) { … } }` and executed once. Return a `String` to see the result; anything else is `toString()`'d.
+
+Timeout default 5 s — raise with `timeout_ms=...` for slow work.
+
+## 8 — Load a `.js` recipe (multiple hooks + eval in one file)
+
+For a full bypass (root + ssl + integrity + …), write a single `.js` recipe and load it:
+
+```
+dx_load path="/path/to/my_bypass.js" target={"package": "com.example.app"}
+```
+
+Recipe shape:
+
+```js
+// A recipe exports `hook(...)` calls. The runtime (Rhino) runs top-level code once on load.
+
+hook({
+  class_name: "com.example.security.RootChecker",
+  method: "isRooted",
+  replace: function (inv) { return false; }
+});
+
+hook({
+  class_name: "okhttp3.CertificatePinner",
+  method: "check",
+  params: ["java.lang.String", "java.util.List"],
+  replace: function (inv) { return null; }  // neuter pin check
+});
+
+hook({
+  class_name: "com.example.login.LoginActivity",
+  method: "onLogin",
+  before: function (inv) {
+    log("onLogin args: " + inv.args[0]);
+  },
+  after: function (inv) {
+    log("onLogin returned: " + inv.result);
+  }
+});
+```
+
+Inside a recipe callback, `inv` exposes:
+- `inv.args[i]` — read/write the i-th argument.
+- `inv.this` — the receiver instance (null for statics).
+- `inv.result` — in `after`, the return value; assign to change it.
+- `inv.replace(v)` — in `before`, skip the original method and return `v`.
+- `inv.throw("msg")` — throw RuntimeException from the hook.
+- `inv.throwAs("java.lang.SecurityException", "msg")` — throw a specific class.
+
+`.js` recipes also accept:
+- `.json` format with a `hooks: [ ... ]` array and an optional `eval: "..."` block for one-shot setup.
+- `.java` for a full Java eval payload (`dx_eval` semantics).
+- `.dex` for a precompiled payload (base64).
+
+### Shipped recipes
+
+Ami ships reference recipes in its repo under `mcp-server/recipes/`:
+- `root_bypass.js` — generic root/Magisk/Zygisk detector neutraliser.
+- `gopay_root_bypass.js` — live-tested on GoPay 2.26.1, disables 19 signals.
+
+## 9 — Tail events
+
+```
+dx_events limit=50                   # last 50 events
+dx_events since_ts=1730000000123     # everything after this server time
+dx_events clear=true                 # wipe the buffer
+```
+
+Event kinds:
+- `hook_hit` — a hook fired. Fields: `hook_id`, `class`, `method`, `args`, `stack`.
+- `log` — a `log("...")` call from a recipe or engine internal.
+- `error` — a hook/eval threw an uncaught exception.
+- `eval` — a `dx_eval` result.
+- `system` — engine lifecycle (attach, detach, reload).
+
+## 10 — Hot reload the module
+
+After changing hook behaviour, you can reload a running engine without restarting the target app (saves session state):
+
+```
+dx_hot_reload                        # reload every engine
+dx_hot_reload pid=1234               # reload one engine only
+```
+
+Hot reload reattaches the Ami DEX into the target process and re-runs its init. All hooks installed via `dx_hook` are wiped (they live in the module's state, not the engine's). Hooks installed by a `.js` recipe are re-applied on reload.
+
+Hot reload is a Vector/LSPosed API-102 feature. The returned status is per-pid: `SUCCEEDED`, `FAILED`, `UNSUPPORTED` (framework too old), `NOT_FOUND` (pid has no Ami engine).
+
+## Common patterns
+
+See `reference/recipe-examples.md` for copy-paste recipes for:
+- Bypass generic root detection.
+- Neuter OkHttp CertificatePinner.
+- Dump every HTTP request body.
+- Log every SharedPreferences read.
+- Spoof device integrity (Play Integrity / SafetyNet).
+- Count how many times a method is called.
+
+## Troubleshooting
+
+See `reference/troubleshooting.md` for:
+- Engine not alive after scope add.
+- `ClassNotFoundException` — class loader must be resolved from the target process.
+- Hook not firing — method name/params mismatch, class loaded in a different ClassLoader.
+- `dx_status` shows `bridge: null` — keep-alive service died.
+- Hot reload returns `UNSUPPORTED` — framework is LSPosed classic, not API 102.
+
+## Reference tables
+
+See `reference/tool-quick-reference.md` for a dense one-page cheat-sheet of every `dx_*` tool, its inputs, and its output shape.
+
+## Do not
+
+- Do NOT run ADB `shell` commands when `dx_*` can do the job — those bypass the engine and miss the target's own ClassLoader.
+- Do NOT edit the Ami app's DEX to add hooks — that's what `dx_hook` and `.js` recipes replace.
+- Do NOT rely on the target app's class names without checking first — on obfuscated apps, use `dx_eval` to probe `Class.forName`, or read the user's jadx/Ghidra analysis.
+- Do NOT install hooks under `process: "*"` unless you mean it — `*` fans out to every live engine, including unrelated background apps.
