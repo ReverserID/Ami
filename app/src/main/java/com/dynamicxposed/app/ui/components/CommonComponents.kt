@@ -209,8 +209,7 @@ fun SectionCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (title != null) {
-        ModernSectionHeader(
-            label = "YUKI",
+        SimpleSectionHeader(
             title = title,
             modifier = modifier,
         )
@@ -514,6 +513,31 @@ fun ModernSectionHeader(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(4.dp))
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.title3,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 20.sp,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/**
+ * Clean section header: just the title, no overline. Used by [SectionCard] so the same visual
+ * doesn't repeat on every card.
+ */
+@Composable
+fun SimpleSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(top = 20.dp, bottom = 10.dp),
+    ) {
         Text(
             text = title,
             style = MiuixTheme.textStyles.title3,

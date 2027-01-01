@@ -825,23 +825,13 @@ private fun GreetingHeader(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Yuki",
-                    style = MiuixTheme.textStyles.title1,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 30.sp,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "雪",
-                    style = MiuixTheme.textStyles.title1,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 24.sp,
-                    color = DxColors.SoftSage,
-                )
-            }
+            Text(
+                text = "Yuki",
+                style = MiuixTheme.textStyles.title1,
+                fontWeight = FontWeight.Bold,
+                fontSize = 30.sp,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(
@@ -923,15 +913,7 @@ private fun HeroCard(
                     .fillMaxWidth(0.66f),
             ) {
                 Text(
-                    text = "YUKI · 雪",
-                    style = MiuixTheme.textStyles.footnote2,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.6.sp,
-                    color = DxColors.SoftSage,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Silent like snow",
+                    text = "Hook engine",
                     style = MiuixTheme.textStyles.title2,
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
@@ -939,7 +921,7 @@ private fun HeroCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Dynamic hooking for LSPosed — live code eval, hot-reload, MCP bridge.",
+                    text = "Hook, eval and hot-reload any LSPosed target — driven from your host over MCP.",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

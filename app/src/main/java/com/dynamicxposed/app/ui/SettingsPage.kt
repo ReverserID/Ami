@@ -284,14 +284,14 @@ fun SettingsPage(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Yuki (雪)",
+                            text = "Yuki",
                             style = MiuixTheme.textStyles.title3,
                             fontWeight = FontWeight.SemiBold,
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "雪 · Silent like snow",
+                            text = "Dynamic hook engine",
                             style = MiuixTheme.textStyles.footnote2,
                             color = DxColors.BrandRose,
                         )
