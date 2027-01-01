@@ -70,7 +70,7 @@ class BridgeKeepAliveService : Service() {
                 "Bridge keep-alive",
                 NotificationManager.IMPORTANCE_MIN,
             ).apply {
-                description = "Keeps the Yuki bridge and hook engine reachable in the background."
+                description = "Keeps the Ami bridge and hook engine reachable in the background."
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
@@ -87,7 +87,7 @@ class BridgeKeepAliveService : Service() {
             )
             val builder = Notification.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_logo_foreground)
-                .setContentTitle("Yuki bridge active")
+                .setContentTitle("Ami bridge active")
                 .setContentText("HTTP bridge :8791 · tap to manage")
                 .setOngoing(true)
                 .setShowWhen(false)

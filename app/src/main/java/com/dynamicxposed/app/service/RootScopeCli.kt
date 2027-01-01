@@ -30,7 +30,7 @@ internal object RootScopeCli {
         val cli = findCli()
             ?: return Result(
                 false,
-                "root unavailable — grant root to Yuki in KernelSU/Magisk Manager (Superuser), then try again",
+                "root unavailable — grant root to Ami in KernelSU/Magisk Manager (Superuser), then try again",
             )
         val args = packages.joinToString(" ") { "${it.trim()}/0" }
         val r = exec("$cli scope $verb $MODULE_PKG $args")
@@ -66,7 +66,7 @@ internal object RootScopeCli {
         val finished = proc.waitFor(SU_TIMEOUT_S, TimeUnit.SECONDS)
         if (!finished) {
             proc.destroyForcibly()
-            Result(false, "su timed out — approve the root prompt for Yuki in KernelSU/Magisk Manager")
+            Result(false, "su timed out — approve the root prompt for Ami in KernelSU/Magisk Manager")
         } else {
             tOut.join(500)
             tErr.join(500)

@@ -278,13 +278,13 @@ fun SettingsPage(
                 ) {
                     Image(
                         painter = painterResource(R.drawable.ic_logo_foreground),
-                        contentDescription = "Yuki logo",
+                        contentDescription = "Ami logo",
                         modifier = Modifier.size(44.dp),
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Yuki",
+                            text = "Ami",
                             style = MiuixTheme.textStyles.title3,
                             fontWeight = FontWeight.SemiBold,
                             color = MiuixTheme.colorScheme.onSurface,

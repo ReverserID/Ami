@@ -34,7 +34,7 @@ enum class ThemeMode(val prefValue: String, val label: String) {
 }
 
 /**
- * Yuki (雪) palette — modern calm. Soft sage-ivory paper, dark olive-sage accent used
+ * Ami palette — modern calm. Soft sage-ivory paper, dark olive-sage accent used
  * sparingly on primary actions, status dots and small stat ink. White cards float on paper
  * without a pink wash.
  */

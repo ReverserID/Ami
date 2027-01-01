@@ -40,7 +40,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the Yuki bridge reachable in the background" />
+                android:value="Keeps the Ami bridge reachable in the background" />
         </service>
     </application>
 </manifest>

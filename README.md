@@ -1,34 +1,45 @@
-# Arunika · Reverser.ID
+# Ami (網) · Reverser.ID
 
-> **Arunika** — "first morning light". Frida-style dynamic hooking for LSPosed, driven by MCP.
+> **Ami** — 網, "net" in Japanese. Frida-style dynamic hooking for LSPosed, driven by MCP.
 > Made for the [Reverser.ID](https://reverser.id) community — Indonesian Reverse Engineering Community.
 >
-> Internal codename and protocol identifiers remain `DynamicXposed` / `dx_*`; the app is branded **Arunika**.
+> Internal codename and protocol identifiers remain `DynamicXposed` / `dx_*`; the app is branded **Ami**.
 
-One APK = LSPosed module (libxposed API 102) + bridge app (MIUIX, HyperOS-style UI) + embedded HTTP bridge.
-One host-side MCP server (`dxmcp`) = AI agents can hook, trace, spoof, eval code and hot-reload live processes.
+One APK = LSPosed module (libxposed API 102) + bridge app (MIUIX) + embedded HTTP bridge.
+One host-side MCP server (`dxmcp`) = AI agents or any MCP client can hook, trace, spoof, eval code and hot-reload live processes.
 
 ```
-AI agent ── MCP (stdio) ── dxmcp ── adb forward ── bridge HTTP :8791 ── LSPosed service ── target processes
-                                                        │                                     │
-                                                        └── MIUIX UI (status/targets/console) └── hook engine (hot swap, dex eval, events)
+MCP client ── stdio ── dxmcp ── LAN / adb forward ── bridge HTTP :8791 ── LSPosed service ── target processes
+                                                           │                                      │
+                                                           └── MIUIX UI (status/targets/console)  └── hook engine (hot swap, dex eval, events)
 ```
 
 ## Features
 
-- **Hot-swap hooks** — install/replace/remove hooks live, no reinstall, no process restart. Built on API 102 `HookHandle.replaceHook()`.
-- **Hook actions** — `log`, `spoof` (return-value override), `modify_args`, `throw`, `count`; overload filtering, once-hooks, stacktrace capture.
-- **Live code eval** — Java snippet → host compiles (javac + d8) → dex pushed to device → `InMemoryDexClassLoader` inside the target process, with the app `Context`. Payloads log via `EvalLog.line()`.
-- **Module generation hot reload** — API 102 `hotReloadModule()` across all hooked processes (LSPosed ≥ 2.1.0).
-- **Dynamic scope** — add/remove scoped apps at runtime via `requestScope` (approved in LSPosed manager).
+- **Hot-swap hooks** — install / replace / remove hooks live, no reinstall, no process restart. Built on libxposed API 102 `HookHandle.replaceHook()`.
+- **Hook actions** — `log`, `spoof` (return override), `modify_args`, `throw`, `count`; overload filtering, once-hooks, stacktrace capture, conditional gating on args or `this`.
+- **Live code eval** — Java snippet → host compiles (`javac` + `d8`) → dex pushed to device → `InMemoryDexClassLoader` inside the target process with the app `Context`. Payloads log via `EvalLog.line()`.
+- **Rhino JS recipes (`dx_load`)** — Frida-style `.js` script with `hook({…, before, after})` DSL and `inv.replace / inv.throw / inv.throwAs` callbacks, runs inside the hooked process. Ship bypasses as one file.
+- **Module hot reload** — API 102 `hotReloadModule()` across all hooked processes (LSPosed ≥ 2.1.0).
+- **Dynamic scope** — add / remove scoped apps at runtime via `requestScope` (approved in LSPosed manager) or via the Vector root CLI (`su -c`) for instant scope on rooted devices.
 - **Live console** — hook hits, args, results, stacktraces streamed to the app UI and to `dx_events`.
-- **MIUIX UI** — HyperOS design, light/dark, Status / Targets / Console / Settings tabs.
-- **Direct LAN bridge** — optional "Listen On All Interfaces" mode: host connects straight to `http://<device-ip>:8791`, no `adb forward` needed (`DX_HOST` in dxmcp).
-- **Instant scope on rooted devices** — scope add/remove uses the Vector root CLI (`su -c`) directly: no LSPosed approval dialog, works even when the service is unbound. Falls back to official `requestScope` on non-rooted devices.
+- **Foreground-service bridge keep-alive** — survives OEM hibernation (Infinix / Transsion, MIUI, ColorOS).
+- **Direct LAN bridge** — optional "Listen On All Interfaces" mode: MCP client connects straight to `http://<device-ip>:8791`, no `adb forward` needed (`DX_HOST` in dxmcp).
+- **MIUIX calm UI** — modern sage / ivory palette, light / dark, Status · Targets · Console · Settings.
+
+## Shipped recipes
+
+| Recipe | Target | Notes |
+|---|---|---|
+| `recipes/dana_root_bypass.js` | `id.dana` | 10+ hooks, includes Alibaba ariver/griver `isSystemRoot` and DANA-obfuscated path checks |
+| `recipes/gopay_root_bypass.js` | `com.gojek.gopay` | 19 hooks, includes GoPay WebKit protobuf `GetRootedDeviceInfoResponse` + DeviceInfoUtils emulator checks |
+| `recipes/root_bypass.js` | generic | Minimal demo |
+| `recipes/log_crypto.json` | generic | Log Cipher / Mac / MessageDigest calls |
+| `recipes/trace_activities.json` | generic | Trace Activity.onCreate across the app |
 
 ## Requirements
 
-- Android 8.0+ device with **LSPosed ≥ 2.1.0** implementing libxposed **API 102** (Zygisk or NOT_root variant).
+- Android 8.0+ device with **LSPosed ≥ 2.1.0** implementing libxposed **API 102** (JingMatrix Vector, Zygisk / Zygote64 variant).
 - Host: Python ≥ 3.10, `adb`, Android SDK (for `dx_eval` source compilation: `android.jar` + `d8`; env `DX_ANDROID_JAR` / `DX_D8` or autodetected from `$ANDROID_HOME`).
 
 ## Build
@@ -39,66 +50,51 @@ AI agent ── MCP (stdio) ── dxmcp ── adb forward ── bridge HTTP :
 
 ## Setup
 
-1. Install the APK, enable **DynamicXposed** in LSPosed manager (≥ 2.1.0).
-2. Open the DynamicXposed app once — binds the Xposed service, starts the bridge on `127.0.0.1:8791`, generates the auth token (Status page).
-3. Scope target apps from the app (Status → Module Scope) or let the MCP tool `dx_scope` request it — approval dialog appears in LSPosed manager.
-4. Host: either `adb forward tcp:8791 tcp:8791` (loopback mode), or enable Settings → Listen On All Interfaces and use `DX_HOST=<device-ip>` (direct LAN mode).
-5. Host MCP server:
+1. Install the APK, enable **DynamicXposed** in your Xposed manager (Vector / LSPosed ≥ 2.1.0 / libxposed API 102).
+2. Open the Ami app once — binds the Xposed service, starts the bridge on `127.0.0.1:8791`, generates the auth token (Status page).
+3. On host, install the MCP server:
    ```bash
-   pip install -e mcp-server
+   cd mcp-server && pip install -e .
    ```
-   MCP client config (e.g. Claude Desktop / omp):
+4. Connect your MCP client (Claude Desktop, Codex, any MCP-speaking agent) to `dxmcp`:
    ```json
    {
      "mcpServers": {
        "dynamicxposed": {
          "command": "python",
          "args": ["-m", "dxmcp.server"],
-         "env": { "DX_TOKEN": "<token from app UI>", "DX_SERIAL": "<optional device serial>" }
+         "env": {
+           "DX_TOKEN": "<paste token from app>",
+           "DX_HOST": "192.168.x.y",
+           "DX_ADB": "/path/to/adb"
+         }
        }
      }
    }
    ```
-   Env vars: `DX_TOKEN` (from app UI; empty/unset when Token Authentication is off), `DX_SERIAL` (adb device), `DX_HOST` (device IP for direct LAN mode — skips adb entirely), `DX_PORT` (default 8791).
 
 ## MCP tools
 
-| Tool | Purpose |
+| Tool | What it does |
 |---|---|
-| `dx_status` | framework, service, engines, bridge state |
-| `dx_targets` | LSPosed running targets + live hook engines |
-| `dx_scope` | `add` / `remove` / `list` scoped apps — `mode="root"` (instant, no dialog) or `"request"` (official API, device approval) |
-| `dx_hook` | install/replace a hook (Frida-style target + spec) |
-| `dx_unhook` | remove one hook or all |
-| `dx_hooks` | list active hooks + hit counts |
-| `dx_eval` | compile & run Java inside the target process |
-| `dx_events` | hook hits / logs / errors stream |
-| `dx_hot_reload` | API 102 module generation reload |
+| `dx_status` | Device state, framework info, bridge config |
+| `dx_targets` | List live hook engines and scoped packages |
+| `dx_scope` | Add / remove scoped packages (`mode=root` for instant via Vector CLI) |
+| `dx_hook` | Install a hook (action = log / spoof / modify_args / throw / count) |
+| `dx_unhook` | Remove a hook by id |
+| `dx_hooks` | List active hooks per process |
+| `dx_eval` | Compile + send a Java payload, run inside the target process |
+| `dx_load` | Load a `.js` Rhino recipe into one or more target processes |
+| `dx_hot_reload` | Trigger libxposed API 102 `hotReloadModule` across targets |
+| `dx_events` | Drain recent events (hook hits, logs, errors, eval results) |
 
-Target shapes: `{"pid": 1234}`, `{"process": "com.foo"}`, `{"package": "com.foo"}`, `{"process": "*"}` (all), shorthand `"all"`, `4242`, `"com.foo"`.
+## Verified on
 
-Example: spoof a method's return value in a running app:
+- Infinix GT 30 Pro (X6873), KernelSU + SukiSU Nova
+- JingMatrix Vector 2.2, libxposed API 102
+- Android 16
+- Targets tested live: Settings, DeskClock, DANA v2.156.1, Shopee v3.88.15, GoPay v2.26.1
 
-```json
-{ "tool": "dx_hook", "args": {
-  "target": { "process": "com.foo" },
-  "class_name": "com.foo.LicenseGate", "method": "isPremium",
-  "action": "spoof", "return_json": "true"
-}}
-```
+## License
 
-Re-send with the same `hook_id` → atomic `replaceHook`. `dx_unhook` → gone. Events land in `dx_events` and the in-app console.
-
-## Architecture notes
-
-- `PROTOCOL.md` is the master contract (transport, JSON schemas, HTTP API, internal interfaces).
-- app → engine: LSPosed remote preferences group `dx_cmd` (the writable direction; hooked-side is read-only by API design — engine → app therefore flows through the exported `ContentProvider` at authority `com.dynamicxposed.state`, authenticated with a per-install secret).
-- Engine exceptions are `PROTECTIVE` by default — a bad hook spec never crashes the host app.
-- The bridge HTTP server binds `127.0.0.1` by default; Settings → Listen On All Interfaces binds `0.0.0.0` for direct LAN access (token auth `X-DX-Token` on by default, can be disabled in Settings).
-
-## Verification status
-
-- `./gradlew :app:assembleDebug` — green.
-- MCP server: 18/18 tests (`python mcp-server/tests/test_server.py`) incl. real javac+d8 compilation and full stdio round-trips against a mock bridge.
-- On-device (emulator, Android 11): app installs and launches, all four UI tabs render (light + dark), live bridge answers `/ping`, enforces token auth, returns correct `/status`, `/targets`, `/cmd` shapes, and the full MCP → adb → device chain works end to end.
-- Real device (Infinix GT 30 Pro, KernelSU, JingMatrix Vector 2.2 / API 102, Android 16): **fully verified** — engine injection into live apps (DANA, Shopee, Settings), hook install + live hits, in-process dex eval, atomic replaceHook, direct-LAN bridge, root-CLI scope without approval dialog.
+MIT. Contributions welcome. This is an independent tool by the Reverser.ID community; it is not affiliated with LSPosed, JingMatrix Vector, or any of the targeted applications.

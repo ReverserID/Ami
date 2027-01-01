@@ -789,7 +789,7 @@ private fun formatFrameworkProps(props: List<String>): List<String> {
 }
 
 /**
- * Top-of-page greeting row: time-of-day salutation + "Yuki 雪" wordmark + logo avatar.
+ * Top-of-page greeting row: time-of-day salutation + "Ami" wordmark + logo avatar.
  */
 @Composable
 private fun GreetingHeader(
@@ -826,7 +826,7 @@ private fun GreetingHeader(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "Yuki",
+                text = "Ami",
                 style = MiuixTheme.textStyles.title1,
                 fontWeight = FontWeight.Bold,
                 fontSize = 30.sp,
@@ -858,7 +858,7 @@ private fun GreetingHeader(
         ) {
             Image(
                 painter = painterResource(R.drawable.ic_logo_foreground),
-                contentDescription = "Yuki logo",
+                contentDescription = "Ami logo",
                 modifier = Modifier.size(34.dp),
             )
         }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Yuki</string>
+    <string name="app_name">Ami</string>
     <string name="app_tagline">Dynamic hook engine</string>
     <string name="module_description">Dynamic hook engine for LSPosed: Frida-style hot-swap hooks and live code eval, driven by an MCP bridge.</string>
     <string name="community_name">Reverser.ID</string>

@@ -171,8 +171,8 @@ fun MainScreen(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
-                title = "Yuki",
-                largeTitle = "Yuki",
+                title = "Ami",
+                largeTitle = "Ami",
                 subtitle = serviceSubtitle,
                 expandable = currentTab != MainTab.CONSOLE,
                 scrollBehavior = if (currentTab != MainTab.CONSOLE) topAppBarScrollBehavior else null,
