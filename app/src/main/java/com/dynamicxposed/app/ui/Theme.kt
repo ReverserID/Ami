@@ -34,30 +34,31 @@ enum class ThemeMode(val prefValue: String, val label: String) {
 }
 
 /**
- * Yuki (雪) palette — editorial calm. Neutral paper/ink base; the Reverser.ID brand red appears
- * only as a deliberate accent (logo, rules, keylines), never as a wash.
+ * Yuki (雪) palette — modern calm. Soft sage-ivory paper, dark olive-sage accent used
+ * sparingly on primary actions, status dots and small stat ink. White cards float on paper
+ * without a pink wash.
  */
 @Immutable
 object DxColors {
-    /** Reverser.ID brand red, used sparingly. */
-    val BrandRed = Color(0xFFD64552)
-    val BrandRedDeep = Color(0xFFB04A52)
-    /** Paper & ink (light editorial base). */
-    val Paper = Color(0xFFFAF7F2)
-    val Ink = Color(0xFF2B2529)
-    val InkSoft = Color(0xFF8A7E84)
-    val Hairline = Color(0xFFE8E0D8)
-    val Blush = Color(0xFFF7E9E6)
+    /** Primary sage accent — deep olive-sage, used sparingly on primary buttons and stat ink. */
+    val BrandRed = Color(0xFF5D6B3F)
+    val BrandRedDeep = Color(0xFF4E5B33)
+    /** Paper & ink (light calm base). */
+    val Paper = Color(0xFFF5F7EF)
+    val Ink = Color(0xFF1B2015)
+    val InkSoft = Color(0xFF6B7363)
+    val Hairline = Color(0xFFE2E7D8)
+    val Blush = Color(0xFFE6EFD7)
 
     /** Muted semantic accents. */
-    val SoftSage = Color(0xFF6FA98F)
-    val WarmAmber = Color(0xFFC9975A)
-    val MutedLavender = Color(0xFF9B8EC7)
-    val CalmBlue = Color(0xFF7A9CC6)
-    val SoftError = Color(0xFFD9707A)
+    val SoftSage = Color(0xFF6B7D46)
+    val WarmAmber = Color(0xFFCA8A3C)
+    val MutedLavender = Color(0xFF8C9AB0)
+    val CalmBlue = Color(0xFF5E7A82)
+    val SoftError = Color(0xFFB85C5C)
 
-    // Stable aliases used across existing components.
-    val HyperOsBlue = CalmBlue
+    // Stable aliases used across existing components — all now semantically aligned with the sage palette.
+    val HyperOsBlue = SoftSage
     val StatusGreen = SoftSage
     val StatusRed = SoftError
     val EvalPurple = MutedLavender
@@ -65,11 +66,11 @@ object DxColors {
     val ErrorRed = SoftError
     val HookHitBlue = CalmBlue
     val WarningAmber = WarmAmber
-    val BrandRose = BrandRedDeep
+    val BrandRose = SoftSage
     val SoftRoseContainer = Blush
 }
 
-/** Root MIUIX theme wrapper — Monet scheme seeded with brand red on a NEUTRAL palette: near-paper surfaces, red-leaning controls, no pink wash. */
+/** Root MIUIX theme wrapper — Monet scheme seeded with sage on a NEUTRAL palette: soft paper surfaces, sage-leaning controls, no color wash. */
 @Composable
 fun DxTheme(
     themeMode: ThemeMode,

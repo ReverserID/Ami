@@ -52,6 +52,7 @@ import com.dynamicxposed.app.ui.components.EditorialStat
 import com.dynamicxposed.app.ui.components.InlineBanner
 import com.dynamicxposed.app.ui.components.InlineLoadingRow
 import com.dynamicxposed.app.ui.components.InfoChip
+import com.dynamicxposed.app.ui.components.QuickActionTile
 import com.dynamicxposed.app.ui.components.SectionCard
 import com.dynamicxposed.app.ui.components.StatusDot
 import com.dynamicxposed.proto.BridgeState
@@ -92,15 +93,23 @@ fun StatusPage(
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         contentPadding = contentPadding,
     ) {
-        item(key = "brand_banner") {
-            BrandBannerCard()
+        item(key = "greeting") {
+            GreetingHeader(
+                serviceBound = serviceBound,
+                bridgeState = bridgeState,
+                frameworkName = frameworkInfo?.name,
+            )
         }
-        item(key = "status_strip") {
-            StatusStrip(
+        item(key = "hero_card") {
+            HeroCard(
                 serviceBound = serviceBound,
                 apiVersion = serviceApiVersion,
-                frameworkName = frameworkInfo?.name,
-                bridgeState = bridgeState,
+            )
+        }
+        item(key = "quick_actions") {
+            QuickActionsGrid(
+                onRefreshScope = onRefreshScope,
+                onRegenerateToken = onRegenerateToken,
             )
         }
         item(key = "hero_framework") {
@@ -780,129 +789,248 @@ private fun formatFrameworkProps(props: List<String>): List<String> {
 }
 
 /**
- * Editorial hero: full-bleed lo-fi banner, serif wordmark overlaid at the bottom,
- * letterspaced overline and the Reverser.ID mark as a floating chip. Magazine cover energy.
+ * Top-of-page greeting row: time-of-day salutation + "Yuki 雪" wordmark + logo avatar.
  */
 @Composable
-private fun BrandBannerCard() {
-    Box(
+private fun GreetingHeader(
+    serviceBound: Boolean,
+    bridgeState: BridgeState,
+    frameworkName: String?,
+) {
+    val greeting = remember {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        when (hour) {
+            in 5..10 -> "Good morning"
+            in 11..16 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
+    val statePillText = when {
+        serviceBound && bridgeState.running -> "${frameworkName ?: "LSPosed"} · :${bridgeState.port}"
+        serviceBound -> "${frameworkName ?: "LSPosed"} bound"
+        bridgeState.running -> "Bridge :${bridgeState.port}"
+        else -> "Waiting for LSPosed"
+    }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 6.dp)
-            .height(252.dp),
+            .padding(horizontal = 20.dp)
+            .padding(top = 20.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(R.drawable.banner_soft),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.CenterEnd,
-            modifier = Modifier.matchParentSize(),
-        )
-        // Bottom-up scrim so serif type reads on the artwork.
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = greeting,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Yuki",
+                    style = MiuixTheme.textStyles.title1,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 30.sp,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "雪",
+                    style = MiuixTheme.textStyles.title1,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 24.sp,
+                    color = DxColors.SoftSage,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(
+                    active = serviceBound,
+                    size = 7.dp,
+                    activeColor = DxColors.StatusGreen,
+                    inactiveColor = DxColors.WarningAmber,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = statePillText,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+            }
+        }
         Box(
             modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0x00FAF7F2),
-                            Color(0x00FAF7F2),
-                            Color(0xCCFAF7F2),
-                            Color(0xF7FAF7F2),
-                        ),
-                    ),
-                ),
-        )
-        // Floating logo chip, top-right.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 14.dp, end = 16.dp)
-                .size(40.dp)
+                .size(46.dp)
                 .clip(CircleShape)
-                .background(Color(0xF2FFFFFF)),
+                .background(DxColors.Blush),
             contentAlignment = Alignment.Center,
         ) {
             Image(
                 painter = painterResource(R.drawable.ic_logo_foreground),
                 contentDescription = "Yuki logo",
-                modifier = Modifier.size(26.dp),
-            )
-        }
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 20.dp, bottom = 16.dp, end = 20.dp),
-        ) {
-            Text(
-                text = "雪 · YUKI · シルエント",
-                style = MiuixTheme.textStyles.footnote2,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 2.2.sp,
-                color = Color(0xFFB04A52),
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Yuki",
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 40.sp,
-                color = Color(0xFF2B2529),
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "Silent like snow — dynamic hooking for LSPosed",
-                style = MiuixTheme.textStyles.body2,
-                color = Color(0xFF6E646A),
+                modifier = Modifier.size(34.dp),
             )
         }
     }
 }
 
-/** Magazine-style status strip: three serif stats separated by hairlines. */
+/**
+ * Hero white card: soft banner artwork on the right, calm copy + API badge on the left.
+ */
 @Composable
-private fun StatusStrip(
+private fun HeroCard(
     serviceBound: Boolean,
     apiVersion: Int?,
-    frameworkName: String?,
-    bridgeState: BridgeState,
 ) {
-    Row(
+    Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 8.dp),
+        cornerRadius = 22.dp,
+        insideMargin = PaddingValues(0.dp),
     ) {
-        EditorialStat(
-            value = if (serviceBound) (frameworkName ?: "Bound") else "Offline",
-            label = if (serviceBound) "framework" else "service",
-            modifier = Modifier.weight(1.1f),
-        )
         Box(
             modifier = Modifier
-                .width(1.dp)
-                .height(34.dp)
-                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                .fillMaxWidth()
+                .height(168.dp),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.banner_soft),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.CenterEnd,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFFFFFFFF),
+                                Color(0xF2FFFFFF),
+                                Color(0x00FFFFFF),
+                            ),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(horizontal = 20.dp)
+                    .fillMaxWidth(0.66f),
+            ) {
+                Text(
+                    text = "YUKI · 雪",
+                    style = MiuixTheme.textStyles.footnote2,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.6.sp,
+                    color = DxColors.SoftSage,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Silent like snow",
+                    style = MiuixTheme.textStyles.title2,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Dynamic hooking for LSPosed — live code eval, hot-reload, MCP bridge.",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                        .background(DxColors.Blush)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StatusDot(
+                            active = serviceBound,
+                            size = 7.dp,
+                            activeColor = DxColors.SoftSage,
+                            inactiveColor = DxColors.WarningAmber,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (serviceBound) "API ${apiVersion ?: 102} ready" else "Waiting for service",
+                            style = MiuixTheme.textStyles.footnote2,
+                            fontWeight = FontWeight.SemiBold,
+                            color = DxColors.BrandRedDeep,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 2x2 grid of soft action tiles. Each tile: white card, tinted circle icon, label + caption. */
+@Composable
+private fun QuickActionsGrid(
+    onRefreshScope: () -> Unit,
+    onRegenerateToken: () -> Unit,
+) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "QUICK ACTIONS",
+            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
         )
-        EditorialStat(
-            value = if (serviceBound) "API ${apiVersion ?: 102}" else "—",
-            label = "libxposed",
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 14.dp),
-        )
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .height(34.dp)
-                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-        )
-        EditorialStat(
-            value = if (bridgeState.running) ":${bridgeState.port}" else "Off",
-            label = if (bridgeState.running) (if (bridgeState.bindAll) "bridge · LAN" else "bridge") else "bridge",
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 14.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            QuickActionTile(
+                icon = DxIcons.Refresh,
+                label = "Refresh scope",
+                caption = "Resync targets",
+                onClick = onRefreshScope,
+                accent = DxColors.SoftSage,
+                modifier = Modifier.weight(1f),
+            )
+            QuickActionTile(
+                icon = DxIcons.Refresh,
+                label = "Rotate token",
+                caption = "New X-DX-Token",
+                onClick = onRegenerateToken,
+                accent = DxColors.CalmBlue,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            QuickActionTile(
+                icon = DxIcons.Targets,
+                label = "Targets",
+                caption = "Live engines",
+                onClick = { },
+                accent = DxColors.WarmAmber,
+                enabled = false,
+                modifier = Modifier.weight(1f),
+            )
+            QuickActionTile(
+                icon = DxIcons.Console,
+                label = "Console",
+                caption = "Live events",
+                onClick = { },
+                accent = DxColors.MutedLavender,
+                enabled = false,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }

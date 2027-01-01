@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +47,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,10 +66,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** Shared main-thread Handler for posting background callbacks (e.g. BridgeController.sendCommand) back into Compose state. */
+/** Shared main-thread Handler for posting background callbacks back into Compose state. */
 val MainThreadHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
 
-/** Invokes [block] on the Android main thread immediately. */
 fun runOnMain(block: () -> Unit) {
     if (Looper.myLooper() == Looper.getMainLooper()) {
         block()
@@ -75,138 +77,111 @@ fun runOnMain(block: () -> Unit) {
     }
 }
 
-/** Copies [text] to the system clipboard and triggers light haptic confirmation. */
 @Composable
 fun rememberCopyToClipboard(): (label: String, text: String) -> Unit {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     return remember(context, haptic) {
         { label, text ->
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(ClipData.newPlainText(label, text))
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clip = ClipData.newPlainText(label, text)
+            clipboard?.setPrimaryClip(clip)
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
 }
 
-/** Status indicator dot with subtle halo for HyperOS polish. */
 @Composable
 fun StatusDot(
-    active: Boolean,
+    active: Boolean = true,
     modifier: Modifier = Modifier,
+    size: Dp = 9.dp,
     activeColor: Color = DxColors.StatusGreen,
     inactiveColor: Color = DxColors.StatusRed,
-    size: Dp = 10.dp,
 ) {
     val color = if (active) activeColor else inactiveColor
     Box(
-        modifier = modifier.size(size),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(size + 4.dp)
-                .clip(CircleShape)
-                .background(color.copy(alpha = 0.18f)),
-        )
-        Box(
-            modifier = Modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(color),
-        )
-    }
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(color),
+    )
 }
 
-/** HyperOS squircle pill chip. */
 @Composable
 fun InfoChip(
     text: String,
+    containerColor: Color,
+    contentColor: Color,
     modifier: Modifier = Modifier,
-    containerColor: Color = MiuixTheme.colorScheme.secondaryContainer,
-    contentColor: Color = MiuixTheme.colorScheme.onSurfaceSecondary,
-    monospace: Boolean = false,
     compact: Boolean = false,
-    leading: (@Composable (() -> Unit))? = null,
-    trailing: (@Composable (() -> Unit))? = null,
+    monospace: Boolean = false,
+    fontWeight: FontWeight = FontWeight.Medium,
 ) {
     val hPad = if (compact) 8.dp else 10.dp
     val vPad = if (compact) 3.dp else 5.dp
-    Row(
+    val radius = if (compact) 10.dp else 12.dp
+    val fontSize = if (compact) 10.sp else 11.sp
+    Box(
         modifier = modifier
-            .squircleBackground(color = containerColor, cornerRadius = 8.dp)
+            .clip(RoundedCornerShape(radius))
+            .background(containerColor)
             .padding(horizontal = hPad, vertical = vPad),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+        contentAlignment = Alignment.Center,
     ) {
-        if (leading != null) {
-            leading()
-            Spacer(Modifier.width(5.dp))
-        }
         Text(
             text = text,
+            style = MiuixTheme.textStyles.footnote2.copy(
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                letterSpacing = 0.4.sp,
+            ),
+            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
             color = contentColor,
-            style = if (compact) MiuixTheme.textStyles.footnote2 else MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
-            fontFamily = if (monospace) FontFamily.Monospace else null,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
-        if (trailing != null) {
-            Spacer(Modifier.width(4.dp))
-            trailing()
-        }
     }
 }
 
-/** Selectable HyperOS filter chip. */
 @Composable
 fun SelectableChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = MiuixTheme.colorScheme.primary,
+    enabled: Boolean = true,
+    activeColor: Color = DxColors.BrandRed,
     monospace: Boolean = false,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val bg = if (selected) {
-        activeColor
-    } else {
-        MiuixTheme.colorScheme.surfaceContainerHigh
+    val bg = when {
+        !enabled -> MiuixTheme.colorScheme.surfaceContainer
+        selected -> activeColor
+        else -> MiuixTheme.colorScheme.surfaceContainerHigh
     }
-    val fg = if (selected) {
-        Color.White
-    } else {
-        MiuixTheme.colorScheme.onSurfaceSecondary
+    val fg = when {
+        !enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        selected -> Color.White
+        else -> MiuixTheme.colorScheme.onSurface
     }
-    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .squircleBackground(color = bg, cornerRadius = 12.dp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
-            )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = fg,
-            style = MiuixTheme.textStyles.footnote1,
+            style = MiuixTheme.textStyles.body2,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            fontFamily = if (monospace) FontFamily.Monospace else null,
+            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+            color = fg,
             maxLines = 1,
         )
     }
 }
 
-/** Multi-line wrapping flow layout for chips (zero external dependency). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChipFlowRow(
@@ -219,11 +194,13 @@ fun ChipFlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
         verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-        content = { content() },
-    )
+    ) { content() }
 }
 
-/** Consistent section header + squircle Card wrapper matching the MIUIX demo layout. */
+/**
+ * White card surface. When [title] is supplied the card is preceded by a modern calm header
+ * (small-caps muted label + clean sans title).
+ */
 @Composable
 fun SectionCard(
     title: String? = null,
@@ -232,8 +209,8 @@ fun SectionCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (title != null) {
-        EditorialSectionHeader(
-            overline = "YUKI · 雪",
+        ModernSectionHeader(
+            label = "YUKI",
             title = title,
             modifier = modifier,
         )
@@ -241,9 +218,9 @@ fun SectionCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 12.dp),
-        cornerRadius = CardDefaults.CornerRadius,
+        cornerRadius = 22.dp,
         insideMargin = insideMargin,
         content = content,
     )
@@ -276,96 +253,95 @@ fun CopyTextButton(
         cornerRadius = 12.dp,
         minWidth = if (compact) 0.dp else ButtonDefaults.MinWidth,
         minHeight = if (compact) 34.dp else ButtonDefaults.MinHeight,
-        insideMargin = if (compact) PaddingValues(horizontal = 12.dp, vertical = 7.dp) else ButtonDefaults.InsideMargin,
-        colors = if (copied) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+        insideMargin = if (compact) {
+            PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+        } else {
+            PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+        },
     ) {
         Icon(
             imageVector = if (copied) DxIcons.Check else DxIcons.Copy,
             contentDescription = null,
             modifier = Modifier.size(14.dp),
-            tint = if (copied) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSecondaryVariant,
+            tint = MiuixTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
-            text = if (copied) "Copied" else "Copy",
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
-            color = if (copied) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSecondaryVariant,
+            text = if (copied) "Copied" else label,
+            style = MiuixTheme.textStyles.button,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
         )
     }
 }
 
-/** Inline feedback banner for results, warnings, and errors inside cards. */
+/** Inline banner used for transient feedback inside a card body. */
 @Composable
 fun InlineBanner(
     text: String,
-    isError: Boolean = false,
     modifier: Modifier = Modifier,
+    isError: Boolean = false,
 ) {
-    val bg = if (isError) {
-        MiuixTheme.colorScheme.errorContainer
-    } else {
-        MiuixTheme.colorScheme.surfaceContainerHigh
-    }
-    val fg = if (isError) {
-        MiuixTheme.colorScheme.error
-    } else {
-        MiuixTheme.colorScheme.onSurfaceSecondary
-    }
-    val dotColor = if (isError) DxColors.ErrorRed else DxColors.StatusGreen
+    val container = if (isError) DxColors.ErrorRed.copy(alpha = 0.12f) else DxColors.SoftSage.copy(alpha = 0.18f)
+    val content = if (isError) DxColors.ErrorRed else DxColors.SoftSage
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .squircleBackground(color = bg, cornerRadius = 12.dp)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(container)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(dotColor),
+        StatusDot(
+            active = !isError,
+            size = 8.dp,
+            activeColor = content,
+            inactiveColor = content,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             text = text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = fg,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurface,
         )
     }
 }
 
-/** Clean label/value row used inside HyperOS cards. */
+/**
+ * Key/value row. Supports a simple string value (legacy, also monospace flag) or a fully
+ * custom [trailing] composable on the right side.
+ */
 @Composable
 fun CardDetailRow(
     label: String,
-    modifier: Modifier = Modifier,
     value: String? = null,
+    modifier: Modifier = Modifier,
     monospaceValue: Boolean = false,
+    valueColor: Color = MiuixTheme.colorScheme.onSurface,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = label,
-            style = MiuixTheme.textStyles.main,
-            color = MiuixTheme.colorScheme.onSurface,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
+        Spacer(Modifier.width(12.dp))
         if (trailing != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
-                content = trailing,
-            )
+            trailing()
         } else if (value != null) {
             Text(
                 text = value,
                 style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                fontFamily = if (monospaceValue) FontFamily.Monospace else null,
+                fontWeight = FontWeight.Medium,
+                fontFamily = if (monospaceValue) FontFamily.Monospace else FontFamily.Default,
+                color = valueColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -373,101 +349,96 @@ fun CardDetailRow(
     }
 }
 
-/** Monospace code block container with HyperOS squircle surface. */
+/** Monospace code / command box. */
 @Composable
 fun CodeBox(
     text: String,
     modifier: Modifier = Modifier,
-    maxLines: Int = Int.MAX_VALUE,
-    fontSizeSp: Float = 12f,
+    fontSizeSp: Float = 13f,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .squircleBackground(color = MiuixTheme.colorScheme.surfaceContainerHigh, cornerRadius = 12.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(
             text = text,
+            style = MiuixTheme.textStyles.footnote1.copy(fontSize = fontSizeSp.sp),
             fontFamily = FontFamily.Monospace,
-            fontSize = fontSizeSp.sp,
             color = MiuixTheme.colorScheme.onSurface,
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** Graceful empty / waiting placeholder inside cards — calm chibi mascot keeps it soft. */
+/** Empty-state card with icon and message. */
 @Composable
 fun EmptyStateCard(
     title: String,
     description: String,
     modifier: Modifier = Modifier,
+    illustrationRes: Int? = null,
     loading: Boolean = false,
-    showMascot: Boolean = true,
 ) {
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp),
-        cornerRadius = CardDefaults.CornerRadius,
-        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        cornerRadius = 22.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 28.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
-            if (showMascot && !loading) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 2.5.dp,
+                    size = 28.dp,
+                )
+                Spacer(Modifier.height(14.dp))
+            } else if (illustrationRes != null) {
                 Image(
-                    painter = painterResource(R.drawable.mascot_chibi),
+                    painter = painterResource(illustrationRes),
                     contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(120.dp),
+                    modifier = Modifier.size(84.dp),
                 )
                 Spacer(Modifier.height(10.dp))
             }
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(26.dp),
-                    strokeWidth = 2.5.dp,
-                    size = 26.dp,
-                )
-                Spacer(Modifier.height(12.dp))
-            }
             Text(
                 text = title,
-                style = MiuixTheme.textStyles.title4,
-                fontWeight = FontWeight.Medium,
+                style = MiuixTheme.textStyles.title3,
+                fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = description,
-                style = MiuixTheme.textStyles.footnote1,
+                style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
             )
         }
     }
 }
 
-/** Clean inline small spinner + text row. */
 @Composable
 fun InlineLoadingRow(
     text: String,
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(16.dp),
             strokeWidth = 2.dp,
-            size = 18.dp,
+            size = 16.dp,
         )
         Spacer(Modifier.width(10.dp))
         Text(
@@ -478,7 +449,6 @@ fun InlineLoadingRow(
     }
 }
 
-/** Reusable semantic color spec for event types and hook actions. */
 @Immutable
 data class BadgeColorSpec(
     val accent: Color,
@@ -505,8 +475,8 @@ fun eventTypeBadgeColors(type: String): BadgeColorSpec {
 }
 
 /**
- * Editorial section header: letterspaced overline + serif title + hairline rule.
- * The magazine-style replacement for plain SmallTitle headers.
+ * Modern calm section header: small-caps muted label + clean sans title.
+ * Signature intentionally mirrors the earlier editorial name so callers don't churn.
  */
 @Composable
 fun EditorialSectionHeader(
@@ -514,51 +484,59 @@ fun EditorialSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
 ) {
+    ModernSectionHeader(
+        label = overline,
+        title = title,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Modern calm header. Small uppercase muted label above a clean sans title in onSurface ink.
+ */
+@Composable
+fun ModernSectionHeader(
+    label: String,
+    title: String,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .padding(top = 10.dp, bottom = 8.dp),
+            .padding(top = 20.dp, bottom = 10.dp),
     ) {
         Text(
-            text = overline.uppercase(),
-            style = MiuixTheme.textStyles.footnote2,
+            text = label.uppercase(),
+            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 2.sp,
-            color = DxColors.BrandRedDeep,
+            letterSpacing = 1.4.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = title,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
+            style = MiuixTheme.textStyles.title3,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 20.sp,
             color = MiuixTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
         )
     }
 }
 
-/** Big serif numeral with a small caps label — magazine stat block. */
+/** Simple stat block — bold sans numeral + muted small-caps label. */
 @Composable
 fun EditorialStat(
     value: String,
     label: String,
     modifier: Modifier = Modifier,
-    accent: Color = DxColors.BrandRedDeep,
+    accent: Color = DxColors.SoftSage,
 ) {
     Column(modifier = modifier) {
         Text(
             text = value,
-            fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Bold,
-            fontSize = 26.sp,
+            fontSize = 22.sp,
             color = MiuixTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -568,9 +546,66 @@ fun EditorialStat(
             text = label.uppercase(),
             style = MiuixTheme.textStyles.footnote2,
             fontWeight = FontWeight.Medium,
-            letterSpacing = 1.4.sp,
+            letterSpacing = 1.2.sp,
             color = accent,
             maxLines = 1,
         )
+    }
+}
+
+/**
+ * Square tile with a leading circular icon badge, title and caption. Used in the Status page
+ * "Quick actions" grid; single tap fires [onClick].
+ */
+@Composable
+fun QuickActionTile(
+    icon: ImageVector,
+    label: String,
+    caption: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = DxColors.SoftSage,
+    enabled: Boolean = true,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick),
+        cornerRadius = 20.dp,
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = accent,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = caption,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
