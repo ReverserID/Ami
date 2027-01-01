@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/screens/00_icon_close.png" width="120" alt="Ami icon"/>
+<img src="docs/screens/icon_source.png" width="140" alt="Ami icon"/>
 
 # Ami — `網`
 
@@ -99,17 +99,17 @@ MCP client ── stdio ── dxmcp ── LAN / adb forward ── bridge HTTP
 
 1. Install the APK. Enable **DynamicXposed** in your Xposed manager (Vector / LSPosed ≥ 2.1.0 / libxposed API 102).
 2. Open the **Ami** app once. It binds the Xposed service, starts the bridge on `127.0.0.1:8791` and generates the auth token (Status page → Auth Token).
-3. On host, install the MCP server:
+3. On host, install the MCP server from this repo (not on PyPI yet):
    ```bash
    cd mcp-server && pip install -e .
    ```
+   This installs the `dxmcp` CLI entrypoint.
 4. Connect your MCP client (Claude Desktop, Codex, any MCP-speaking agent) to `dxmcp`:
    ```json
    {
      "mcpServers": {
        "dynamicxposed": {
-         "command": "python",
-         "args": ["-m", "dxmcp.server"],
+         "command": "dxmcp",
          "env": {
            "DX_TOKEN": "<paste token from app>",
            "DX_HOST": "192.168.x.y",
@@ -119,6 +119,7 @@ MCP client ── stdio ── dxmcp ── LAN / adb forward ── bridge HTTP
      }
    }
    ```
+   If you prefer not to rely on the entrypoint shim: `"command": "python", "args": ["-m", "dxmcp.server"]`.
 
 ---
 
