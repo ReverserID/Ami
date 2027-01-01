@@ -278,7 +278,7 @@ fun SettingsPage(
                 ) {
                     Image(
                         painter = painterResource(R.drawable.ic_logo_foreground),
-                        contentDescription = "Reverser.ID logo",
+                        contentDescription = "Yuki logo",
                         modifier = Modifier.size(44.dp),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -291,7 +291,7 @@ fun SettingsPage(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Silent like snow · Reverser.ID edition",
+                            text = "雪 · Silent like snow",
                             style = MiuixTheme.textStyles.footnote2,
                             color = DxColors.BrandRose,
                         )

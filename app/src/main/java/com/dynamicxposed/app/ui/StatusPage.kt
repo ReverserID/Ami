@@ -825,7 +825,7 @@ private fun BrandBannerCard() {
         ) {
             Image(
                 painter = painterResource(R.drawable.ic_logo_foreground),
-                contentDescription = "Reverser.ID logo",
+                contentDescription = "Yuki logo",
                 modifier = Modifier.size(26.dp),
             )
         }
@@ -835,7 +835,7 @@ private fun BrandBannerCard() {
                 .padding(start = 20.dp, bottom = 16.dp, end = 20.dp),
         ) {
             Text(
-                text = "REVERSER.ID EDITION · 雪",
+                text = "雪 · YUKI · シルエント",
                 style = MiuixTheme.textStyles.footnote2,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 2.2.sp,
