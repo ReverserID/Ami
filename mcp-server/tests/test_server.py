@@ -318,7 +318,7 @@ class TestMcpServerEndToEnd(_MockEnvMixin, unittest.TestCase):
                 async with ClientSession(read_stream, write_stream) as session:
                     await session.initialize()
 
-                    # 1. Verify all 20 exact tool names are exposed
+                    # 1. Verify all 26 exact tool names are exposed
                     tools_res = await session.list_tools()
                     tool_names = {t.name for t in tools_res.tools}
                     expected_tools = {
@@ -342,6 +342,12 @@ class TestMcpServerEndToEnd(_MockEnvMixin, unittest.TestCase):
                         "dx_find_caller",
                         "dx_grep_strings",
                         "dx_class_hierarchy",
+                        "dx_native_hook",
+                        "dx_native_unhook",
+                        "dx_native_hooks",
+                        "dx_native_libs",
+                        "dx_native_symbols",
+                        "dx_native_read",
                     }
                     self.assertEqual(tool_names, expected_tools)
                     for tool in tools_res.tools:

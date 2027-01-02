@@ -21,6 +21,10 @@ class AmiModule : XposedModule() {
     @Volatile
     private var engine: HookEngine? = null
 
+    init {
+        ACTIVE = this
+    }
+
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         try {
             val eng = HookEngine(this, param.processName)
@@ -38,6 +42,8 @@ class AmiModule : XposedModule() {
                 it.start()
             }
             eng.onPackageReady(param.packageName, param.classLoader, param.isFirstPackage)
+            // Boot native-hook bridge on first package — safe to call repeatedly.
+            runCatching { NativeHookBridge.loadOnce() }
         } catch (t: Throwable) {
             log(Log.ERROR, TAG, "onPackageReady failed for ${param.packageName}", t)
         }
@@ -65,5 +71,11 @@ class AmiModule : XposedModule() {
 
     companion object {
         const val TAG = "DynamicXposed"
+
+        /** Snapshot of the active module, used by [NativeHookBridge] to route hits. */
+        @JvmStatic @Volatile
+        var ACTIVE: AmiModule? = null
+
+        fun activeEngine(): HookEngine? = ACTIVE?.engine
     }
 }

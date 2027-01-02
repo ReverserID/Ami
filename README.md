@@ -49,6 +49,7 @@ One APK becomes a **live hook engine**. A host-side **MCP server** talks to it o
 - **Hook actions.** `log`, `spoof` (return override), `modify_args`, `throw`, `count`. Overload filtering, once-hooks, stacktrace capture, conditional gating on args or `this`.
 - **Live code eval.** `dx_eval` — host compiles your Java snippet (`javac` + `d8`), pushes the dex, runs it inside the target process with the app `Context`. Payload return values and `EvalLog.line()` streams come back on the same call.
 - **Live reverse engineering.** `dx_find_class`, `dx_dump_class`, `dx_list_classloaders`, `dx_resolve_class`, `dx_trace_class`. Find classes in the running app by name substring, dump their methods/fields, walk the loader graph, probe-hook every method of a class — no decompile, no rebuild. AI agents point `dx_find_class needle="root"` or `dx_find_method needle="isRooted"` at any app and get the hook point back in one call.
+- **Native C/C++ hooks + introspection.** `dx_native_hook`, `dx_native_unhook`, `dx_native_hooks` install inline hooks on any exported C symbol in any library the target loaded. `dx_native_libs` lists every `.so` mapped in the process (from `/proc/self/maps`); `dx_native_symbols` enumerates the exported symbols of a library by parsing its ELF `.dynsym` on disk; `dx_native_read` reads memory at an address (turn a hex pointer arg from a `hook_hit` into the actual string / bytes). **No APK unpack, no `objdump`, no decompile.**
 - **Rhino `.js` recipes.** `dx_load` — scriptable `.js` with a `hook({…, before, after})` DSL and `inv.replace / inv.throw / inv.throwAs` callbacks. Ship a whole bypass as one file. Shipped recipes listed below.
 - **Module hot reload.** `dx_hot_reload` — libxposed API 102 `hotReloadModule()` across every hooked process.
 - **Dynamic scope.** `dx_scope` — add / remove scoped apps live. On rooted devices it goes through the Vector CLI (`su -c`) for instant scope; otherwise it falls back to the official `requestScope` approval dialog.
@@ -100,7 +101,7 @@ MCP client ── stdio ── dxmcp ── LAN / adb forward ── bridge HTTP
 ```
 
 - **App** (`app/`). Kotlin + Jetpack Compose + MIUIX. Ships the libxposed **API 102** module, the embedded HTTP bridge, the MIUIX UI and the foreground-service keep-alive.
-- **MCP server** (`mcp-server/`). Python. Twenty tools: `dx_status`, `dx_targets`, `dx_scope`, `dx_hook`, `dx_unhook`, `dx_hooks`, `dx_eval`, `dx_load`, `dx_hot_reload`, `dx_events`, plus ten live-RE tools — `dx_find_class`, `dx_find_method`, `dx_find_field`, `dx_find_caller`, `dx_grep_strings`, `dx_class_hierarchy`, `dx_dump_class`, `dx_list_classloaders`, `dx_resolve_class`, `dx_trace_class`.
+- **MCP server** (`mcp-server/`). Python. Twenty-six tools: `dx_status`, `dx_targets`, `dx_scope`, `dx_hook`, `dx_unhook`, `dx_hooks`, `dx_eval`, `dx_load`, `dx_hot_reload`, `dx_events`, plus ten live-RE tools — `dx_find_class`, `dx_find_method`, `dx_find_field`, `dx_find_caller`, `dx_grep_strings`, `dx_class_hierarchy`, `dx_dump_class`, `dx_list_classloaders`, `dx_resolve_class`, `dx_trace_class`, and six native C/C++ tools — `dx_native_hook`, `dx_native_unhook`, `dx_native_hooks`, `dx_native_libs`, `dx_native_symbols`, `dx_native_read`.
 - **Wire protocol.** Internal identifiers remain `DynamicXposed` / `dx_*`; the app is branded **Ami (網)**.
 
 ---

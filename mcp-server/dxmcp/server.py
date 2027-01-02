@@ -1048,6 +1048,119 @@ def dx_find_caller(
         _bridge_error_to_tool_error("dx_find_caller failed", exc)
 
 
+
+@_register_tool
+def dx_native_hook(
+    target: dict[str, Any] | int | str,
+    lib: str,
+    symbol: str,
+    hook_id: str | None = None,
+    log_args: bool = True,
+) -> str:
+    """Install a **native** (C/C++) function hook inside the target process via Ami's `libami_native.so` bridge. `lib` is a library name suffix match (e.g. `"libnative-lib.so"`, `"libssl.so"`, `"libc.so"`); resolution falls back to `RTLD_DEFAULT` so symbols in already-loaded system libs (`fopen`, `open`, `connect`, `read`, `strstr`, `access`) resolve without specifying the exact path. Once installed, every call hits the Ami trampoline → a `hook_hit` event lands in `dx_events` with `"native": true`, slot index, lib, symbol, first 4 args as hex, return value as hex. No arg-type inference (user reads hex). Up to 64 concurrent native hooks per process. Returns per-engine `{slot, lib, symbol, hookId, installed}`; `slot = -1 + installed = False` on failure (symbol not found, no free slot, or hook_func rejected)."""
+    try:
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+        hid = (hook_id.strip() if isinstance(hook_id, str) and hook_id.strip()
+               else f"native_{lib}_{symbol}")
+        extra = {
+            "lib": str(lib),
+            "symbol": str(symbol),
+            "hookId": hid,
+            "logArgs": bool(log_args),
+        }
+        return _fmt_json(client.cmd(norm_target, "native_hook", extra=extra))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_native_hook failed", exc)
+
+
+@_register_tool
+def dx_native_unhook(
+    target: dict[str, Any] | int | str,
+    slot: int,
+) -> str:
+    """Remove the native hook at `slot` (returned by `dx_native_hook`). Returns per-engine `{removed, slot}`."""
+    try:
+        if isinstance(slot, bool) or not isinstance(slot, int) or slot < 0 or slot > 63:
+            raise ValueError(f"slot must be an int in 0..63, got {slot!r}")
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+        return _fmt_json(client.cmd(norm_target, "native_unhook", extra={"slot": int(slot)}))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_native_unhook failed", exc)
+
+
+@_register_tool
+def dx_native_hooks(target: dict[str, Any] | int | str) -> str:
+    """List every active native hook on matching engines. Returns per-engine `{hooks:[{slot, lib, symbol, hook_id}, ...]}`."""
+    try:
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+        return _fmt_json(client.cmd(norm_target, "native_hooks"))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_native_hooks failed", exc)
+
+
+
+@_register_tool
+def dx_native_libs(target: dict[str, Any] | int | str) -> str:
+    """List every `.so` library currently mapped into the target process (parsed from `/proc/self/maps`). Returns per-engine `{libs: [{path, start, end, perms}, ...]}`. Use FIRST when the user says "hook native X" but you don't know which `.so` owns the symbol — this tells you every library loaded, including dynamic splits / plugin .so files. No APK unpack required."""
+    try:
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+        return _fmt_json(client.cmd(norm_target, "native_libs"))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_native_libs failed", exc)
+
+
+@_register_tool
+def dx_native_symbols(
+    target: dict[str, Any] | int | str,
+    lib: str,
+    needle: str = "",
+    limit: int = 1000,
+) -> str:
+    """Enumerate the exported `FUNC`-type symbols of a `.so` in the target process by parsing its `.dynsym` ELF section directly on-disk (resolved via `/proc/self/maps` to the actual path, including Google Play split apks + extracted plugin .so). `lib` is a name suffix match. `needle` (optional, case-sensitive; ELF symbols are case-sensitive) filters symbol names. Returns per-engine `{path, symbols_scanned, hits_count, truncated, symbols:[{name, addr, size}, ...]}`. Use after `dx_native_libs` to narrow a target lib, then before `dx_native_hook` to pick the exact symbol. Replaces the "pull APK + objdump" workflow."""
+    try:
+        if not lib or not str(lib).strip():
+            raise ValueError("lib (library name suffix) is required")
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+        return _fmt_json(client.cmd(norm_target, "native_symbols", extra={
+            "lib": str(lib),
+            "needle": str(needle or ""),
+            "limit": int(limit),
+        }))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_native_symbols failed", exc)
+
+
+@_register_tool
+def dx_native_read(
+    target: dict[str, Any] | int | str,
+    addr: int,
+    len: int = 256,
+) -> str:
+    """Read bytes from virtual memory of the target process. Use to resolve pointers that show up as hex in native `hook_hit` events — a `const char *path` argument to `fopen` becomes `"0x7fa2b3001200"`, feed that to `dx_native_read` and get the actual string back. The read is range-checked against `/proc/self/maps` (r-mapped ranges only; unreadable addr → error). `addr` is a decimal or hex int; use the value as emitted by `dx_events` (strip `0x`, parse as int). Returns per-engine `{addr, len, hex, as_string}` — `as_string` is present (and JSON-encoded) only when the bytes form a printable null-terminated UTF-8 string, otherwise `null`. `len` 1..4096."""
+    try:
+        if isinstance(addr, str):
+            addr_int = int(addr, 0)
+        else:
+            addr_int = int(addr)
+        if addr_int <= 0:
+            raise ValueError(f"addr must be > 0, got {addr}")
+        if not isinstance(len, int) or len <= 0 or len > 4096:
+            raise ValueError("len must be in 1..4096")
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+        return _fmt_json(client.cmd(norm_target, "native_read", extra={
+            "addr": int(addr_int),
+            "len": int(len),
+        }))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_native_read failed", exc)
+
+
 def main() -> None:
     """Run the DynamicXposed MCP server over stdio."""
     mcp.run(transport="stdio")
