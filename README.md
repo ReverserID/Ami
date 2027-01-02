@@ -100,7 +100,7 @@ MCP client ── stdio ── dxmcp ── LAN / adb forward ── bridge HTTP
 ```
 
 - **App** (`app/`). Kotlin + Jetpack Compose + MIUIX. Ships the libxposed **API 102** module, the embedded HTTP bridge, the MIUIX UI and the foreground-service keep-alive.
-- **MCP server** (`mcp-server/`). Python. Sixteen tools: `dx_status`, `dx_targets`, `dx_scope`, `dx_hook`, `dx_unhook`, `dx_hooks`, `dx_eval`, `dx_load`, `dx_hot_reload`, `dx_events`, plus six live-RE tools — `dx_find_class`, `dx_find_method`, `dx_dump_class`, `dx_list_classloaders`, `dx_resolve_class`, `dx_trace_class`.
+- **MCP server** (`mcp-server/`). Python. Twenty tools: `dx_status`, `dx_targets`, `dx_scope`, `dx_hook`, `dx_unhook`, `dx_hooks`, `dx_eval`, `dx_load`, `dx_hot_reload`, `dx_events`, plus ten live-RE tools — `dx_find_class`, `dx_find_method`, `dx_find_field`, `dx_find_caller`, `dx_grep_strings`, `dx_class_hierarchy`, `dx_dump_class`, `dx_list_classloaders`, `dx_resolve_class`, `dx_trace_class`.
 - **Wire protocol.** Internal identifiers remain `DynamicXposed` / `dx_*`; the app is branded **Ami (網)**.
 
 ---

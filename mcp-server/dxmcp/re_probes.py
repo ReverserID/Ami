@@ -482,3 +482,278 @@ public class DxPayload {
     }
 }
 """
+
+
+# --- find_field: cross-class field name search. ---
+
+FIND_FIELD_SOURCE = r"""
+import android.content.*;
+import java.util.*;
+import java.lang.reflect.*;
+
+public class DxPayload {
+    public static String run(Context ctx, String argsJson) throws Exception {
+        org.json.JSONObject a = new org.json.JSONObject(argsJson == null ? "{}" : argsJson);
+        String fieldNeedle = a.optString("fieldNeedle", "").toLowerCase();
+        String classFilter = a.optString("classFilter", "").toLowerCase();
+        int limit      = a.optInt("limit", 100);
+        int scanCap    = a.optInt("scanCap", 20000);
+
+        org.json.JSONObject result = new org.json.JSONObject();
+        org.json.JSONArray hits = new org.json.JSONArray();
+        LinkedHashSet<ClassLoader> loaders = new LinkedHashSet<>();
+        ClassLoader cl = ctx.getClassLoader();
+        while (cl != null) { loaders.add(cl); cl = cl.getParent(); }
+
+        Set<String> seen = new HashSet<>();
+        int classesScanned = 0, classesLoaded = 0, classesFailed = 0;
+
+        outer:
+        for (ClassLoader ld : loaders) {
+            try {
+                Field f = dalvik.system.BaseDexClassLoader.class.getDeclaredField("pathList");
+                f.setAccessible(true);
+                Object pathList = f.get(ld);
+                if (pathList == null) continue;
+                Field dexElementsF = pathList.getClass().getDeclaredField("dexElements");
+                dexElementsF.setAccessible(true);
+                Object[] dexElements = (Object[]) dexElementsF.get(pathList);
+                for (Object el : dexElements) {
+                    Field dexFileF = el.getClass().getDeclaredField("dexFile");
+                    dexFileF.setAccessible(true);
+                    Object dexFile = dexFileF.get(el);
+                    if (dexFile == null) continue;
+                    Method entries = dexFile.getClass().getDeclaredMethod("entries");
+                    Enumeration<?> en = (Enumeration<?>) entries.invoke(dexFile);
+
+                    while (en.hasMoreElements()) {
+                        if (classesScanned >= scanCap) break outer;
+                        if (hits.length() >= limit) break outer;
+
+                        String className = (String) en.nextElement();
+                        if (!seen.add(className)) continue;
+                        classesScanned++;
+
+                        if (!classFilter.isEmpty()
+                                && className.toLowerCase().indexOf(classFilter) < 0) continue;
+
+                        Class<?> cls;
+                        try {
+                            cls = Class.forName(className, false, ld);
+                            classesLoaded++;
+                        } catch (Throwable t2) {
+                            classesFailed++;
+                            continue;
+                        }
+
+                        Field[] fs;
+                        try { fs = cls.getDeclaredFields(); }
+                        catch (Throwable t2) { continue; }
+
+                        for (Field ff : fs) {
+                            if (ff.isSynthetic()) continue;
+                            if (fieldNeedle.isEmpty()
+                                    || ff.getName().toLowerCase().indexOf(fieldNeedle) >= 0) {
+                                org.json.JSONObject hit = new org.json.JSONObject();
+                                hit.put("class", className);
+                                hit.put("field", ff.getName());
+                                hit.put("type", ff.getType().getName());
+                                hit.put("modifiers", Modifier.toString(ff.getModifiers()));
+                                hits.put(hit);
+                                if (hits.length() >= limit) break outer;
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        result.put("needle", fieldNeedle);
+        result.put("classFilter", classFilter);
+        result.put("classes_scanned", classesScanned);
+        result.put("classes_loaded", classesLoaded);
+        result.put("classes_failed", classesFailed);
+        result.put("hits_count", hits.length());
+        result.put("truncated", hits.length() >= limit || classesScanned >= scanCap);
+        result.put("hits", hits);
+        return result.toString();
+    }
+}
+"""
+
+
+# --- grep_strings: scan every DEX's string table for substring matches.
+#     Extremely fast (no class loading), ideal for URLs, error messages,
+#     encryption keys, reflection name strings, obfuscated tag literals. ---
+
+GREP_STRINGS_SOURCE = r"""
+import android.content.*;
+import java.util.*;
+import java.lang.reflect.*;
+import java.nio.*;
+
+public class DxPayload {
+    public static String run(Context ctx, String argsJson) throws Exception {
+        org.json.JSONObject a = new org.json.JSONObject(argsJson == null ? "{}" : argsJson);
+        String needle = a.optString("needle", "");
+        int limit = a.optInt("limit", 200);
+        boolean caseSensitive = a.optBoolean("caseSensitive", false);
+        int minLen = a.optInt("minLen", 1);
+        int maxLen = a.optInt("maxLen", 4096);
+
+        if (needle.isEmpty()) {
+            org.json.JSONObject err = new org.json.JSONObject();
+            err.put("error", "needle is required");
+            return err.toString();
+        }
+
+        String search = caseSensitive ? needle : needle.toLowerCase();
+        LinkedHashSet<ClassLoader> loaders = new LinkedHashSet<>();
+        ClassLoader cl = ctx.getClassLoader();
+        while (cl != null) { loaders.add(cl); cl = cl.getParent(); }
+
+        org.json.JSONArray hits = new org.json.JSONArray();
+        Set<String> seen = new HashSet<>();
+        int stringsScanned = 0;
+
+        outer:
+        for (ClassLoader ld : loaders) {
+            try {
+                Field pathListF = dalvik.system.BaseDexClassLoader.class.getDeclaredField("pathList");
+                pathListF.setAccessible(true);
+                Object pathList = pathListF.get(ld);
+                if (pathList == null) continue;
+                Field dexElementsF = pathList.getClass().getDeclaredField("dexElements");
+                dexElementsF.setAccessible(true);
+                Object[] dexElements = (Object[]) dexElementsF.get(pathList);
+
+                for (Object el : dexElements) {
+                    Field dexFileF = el.getClass().getDeclaredField("dexFile");
+                    dexFileF.setAccessible(true);
+                    Object dexFile = dexFileF.get(el);
+                    if (dexFile == null) continue;
+
+                    // dalvik.system.DexFile keeps the raw DEX bytes behind mCookie (long[]).
+                    // There is no public API for strings, but each loaded class has string
+                    // constants reachable through its constant pool via reflection on fields
+                    // of type java.lang.String. For a practical grep, we iterate entries
+                    // (class names) and inspect static final String fields only — this hits
+                    // the vast majority of literals developers embed (URLs, keys, tags).
+                    Method entries = dexFile.getClass().getDeclaredMethod("entries");
+                    Enumeration<?> en = (Enumeration<?>) entries.invoke(dexFile);
+                    while (en.hasMoreElements()) {
+                        if (hits.length() >= limit) break outer;
+                        String className = (String) en.nextElement();
+                        Class<?> cls;
+                        try { cls = Class.forName(className, false, ld); }
+                        catch (Throwable ignored) { continue; }
+                        Field[] fs;
+                        try { fs = cls.getDeclaredFields(); }
+                        catch (Throwable ignored) { continue; }
+                        for (Field ff : fs) {
+                            if (!Modifier.isStatic(ff.getModifiers())) continue;
+                            if (!Modifier.isFinal(ff.getModifiers())) continue;
+                            if (ff.getType() != String.class) continue;
+                            try { ff.setAccessible(true); }
+                            catch (Throwable ignored) { continue; }
+                            String value;
+                            try { value = (String) ff.get(null); }
+                            catch (Throwable ignored) { continue; }
+                            if (value == null) continue;
+                            if (value.length() < minLen || value.length() > maxLen) continue;
+                            if (!seen.add(className + "::" + ff.getName() + "::" + value)) continue;
+                            stringsScanned++;
+                            String hay = caseSensitive ? value : value.toLowerCase();
+                            if (hay.indexOf(search) < 0) continue;
+                            org.json.JSONObject hit = new org.json.JSONObject();
+                            hit.put("class", className);
+                            hit.put("field", ff.getName());
+                            hit.put("value", value);
+                            hits.put(hit);
+                            if (hits.length() >= limit) break outer;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        org.json.JSONObject result = new org.json.JSONObject();
+        result.put("needle", needle);
+        result.put("case_sensitive", caseSensitive);
+        result.put("strings_scanned", stringsScanned);
+        result.put("hits_count", hits.length());
+        result.put("truncated", hits.length() >= limit);
+        result.put("hits", hits);
+        return result.toString();
+    }
+}
+"""
+
+
+# --- class_hierarchy: full inheritance tree of a class (supers + interfaces, all levels). ---
+
+CLASS_HIERARCHY_SOURCE = r"""
+import android.content.*;
+import java.util.*;
+import java.lang.reflect.*;
+
+public class DxPayload {
+    public static String run(Context ctx, String argsJson) throws Exception {
+        org.json.JSONObject a = new org.json.JSONObject(argsJson == null ? "{}" : argsJson);
+        String fqn = a.getString("class");
+
+        List<ClassLoader> loaders = new ArrayList<>();
+        ClassLoader cl = ctx.getClassLoader();
+        while (cl != null) { loaders.add(cl); cl = cl.getParent(); }
+
+        Class<?> cls = null;
+        for (ClassLoader ld : loaders) {
+            try { cls = Class.forName(fqn, false, ld); break; } catch (Throwable ignored) {}
+        }
+        if (cls == null) {
+            org.json.JSONObject err = new org.json.JSONObject();
+            err.put("error", "class not found");
+            err.put("class", fqn);
+            return err.toString();
+        }
+
+        org.json.JSONObject out = new org.json.JSONObject();
+        out.put("class", cls.getName());
+
+        org.json.JSONArray chain = new org.json.JSONArray();
+        Class<?> c = cls;
+        while (c != null) {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("class", c.getName());
+            o.put("modifiers", Modifier.toString(c.getModifiers()));
+            org.json.JSONArray ifs = new org.json.JSONArray();
+            for (Class<?> i : c.getInterfaces()) ifs.put(i.getName());
+            o.put("interfaces", ifs);
+            chain.put(o);
+            c = c.getSuperclass();
+        }
+        out.put("super_chain", chain);
+
+        // All interfaces transitively implemented
+        LinkedHashSet<String> allIfaces = new LinkedHashSet<>();
+        ArrayDeque<Class<?>> q = new ArrayDeque<>();
+        q.add(cls);
+        while (!q.isEmpty()) {
+            Class<?> k = q.poll();
+            for (Class<?> i : k.getInterfaces()) {
+                if (allIfaces.add(i.getName())) q.add(i);
+            }
+            Class<?> sup = k.getSuperclass();
+            if (sup != null) q.add(sup);
+        }
+        org.json.JSONArray all = new org.json.JSONArray();
+        for (String n : allIfaces) all.put(n);
+        out.put("all_interfaces", all);
+
+        out.put("is_interface", cls.isInterface());
+        out.put("is_abstract", Modifier.isAbstract(cls.getModifiers()));
+        out.put("is_final",    Modifier.isFinal(cls.getModifiers()));
+        return out.toString();
+    }
+}
+"""

@@ -1,6 +1,6 @@
 ---
 name: ami
-description: Live dynamic hooking on Android via the Ami LSPosed module. Install, replace, or remove Java/Kotlin method hooks at runtime; run in-process Java eval, load Rhino .js recipes, hot-reload the module, stream hook events and errors — all from an MCP host. Use when the user wants to hook a method, spoof a return value, count callsites, dump arguments, bypass root/ssl/integrity checks, modify an Android app's behaviour without rebuilding it, explore a live process's classes and methods, or ship a reusable recipe. Ami is the Android app (LSPosed module, API 102) and `dxmcp` is the Python MCP server that drives it. Paired transports: `dx_hook` install/replace/remove, `dx_unhook` remove, `dx_hooks` list, `dx_eval` run Java, `dx_load` run a recipe file, `dx_hot_reload` reload the module without restarting the target, `dx_events` tail hook hits/logs/errors, `dx_scope` add/remove target packages, `dx_targets` list live engines, `dx_status` inspect the bridge, `dx_find_class` search DEX for a class name, `dx_dump_class` list methods/ctors/fields of a class, `dx_list_classloaders` walk the loader graph, `dx_resolve_class` find which loader has a class, `dx_trace_class` install probe hooks on every method of a class for live RE, `dx_find_method` search cross-class for methods by name substring.
+description: Live dynamic hooking on Android via the Ami LSPosed module. Install, replace, or remove Java/Kotlin method hooks at runtime; run in-process Java eval, load Rhino .js recipes, hot-reload the module, stream hook events and errors — all from an MCP host. Use when the user wants to hook a method, spoof a return value, count callsites, dump arguments, bypass root/ssl/integrity checks, modify an Android app's behaviour without rebuilding it, explore a live process's classes and methods, or ship a reusable recipe. Ami is the Android app (LSPosed module, API 102) and `dxmcp` is the Python MCP server that drives it. Paired transports: `dx_hook` install/replace/remove, `dx_unhook` remove, `dx_hooks` list, `dx_eval` run Java, `dx_load` run a recipe file, `dx_hot_reload` reload the module without restarting the target, `dx_events` tail hook hits/logs/errors, `dx_scope` add/remove target packages, `dx_targets` list live engines, `dx_status` inspect the bridge, `dx_find_class` search DEX for a class name, `dx_dump_class` list methods/ctors/fields of a class, `dx_list_classloaders` walk the loader graph, `dx_resolve_class` find which loader has a class, `dx_trace_class` install probe hooks on every method of a class for live RE, `dx_find_method` search cross-class for methods by name substring, `dx_find_field` search cross-class for fields by name, `dx_find_caller` install a log_stack probe to find who calls a method, `dx_grep_strings` scan every static-final String constant for a substring, `dx_class_hierarchy` show the full inheritance tree.
 ---
 
 # Ami — live dynamic hooking for LSPosed
@@ -249,6 +249,58 @@ dx_find_method
 ```
 
 Walks every DEX, inspects each class with `Class.forName(…, initialize=false)` (never triggers `<clinit>`), returns every `{class, method, returns, params}` whose method name matches. Ideal when you know the method (e.g. `isRooted`, `checkIntegrity`, `attest`) but not the class. Pair with `class_filter="security"` to narrow a common needle like `check`.
+
+### `dx_find_field` — cross-class field name search
+
+```
+dx_find_field
+  target={"process": "com.example.app"}
+  needle="token"          # case-insensitive field-name substring
+  class_filter=""         # optional FQN substring
+  limit=100
+  scan_cap=20000
+```
+
+Same safe pattern as `dx_find_method` (no `<clinit>`). Use when tracing a value through the app: `token`, `sessionId`, `authKey`, `isRooted`, `preferredDeviceId`, `apiBase`, etc.
+
+### `dx_find_caller` — who calls X?
+
+```
+dx_find_caller
+  target={"process": "com.example.app"}
+  class_name="com.example.security.RootCheck"
+  method="isRooted"
+  params=null             # null = hook every overload
+  wait_ms=5000            # how long to let the user trigger the flow
+  keep_hook=false         # true leaves the probe installed for later
+  max_callers=50
+```
+
+Flow: installs a `log_stack=true` probe on the method, sleeps `wait_ms` milliseconds (the user is meant to trigger the flow during this window), reads the event ring buffer, returns every unique top-of-stack caller frame — filtered to strip out Ami's own bridge frames + reflection shim + the invocation of the hooked method itself. Default `keep_hook=False` auto-removes the probe before returning. Use to turn "what method fires the root check" into "what UI action triggers it".
+
+### `dx_grep_strings` — find URLs, keys, tag literals
+
+```
+dx_grep_strings
+  target={"process": "com.example.app"}
+  needle="api.example.com"
+  case_sensitive=false
+  limit=200
+  min_len=1
+  max_len=4096
+```
+
+Scans every `public static final String` constant in every class. Fast (no `<clinit>`). Ideal for hunting URLs, endpoints, error codes, obfuscated tag literals, hardcoded crypto material, feature flag names. Pair with `dx_find_caller` / `dx_trace_class` on the class that holds a suspicious constant.
+
+### `dx_class_hierarchy` — inheritance tree
+
+```
+dx_class_hierarchy
+  target={"process": "com.example.app"}
+  class_name="com.example.api.DefaultApiClient"
+```
+
+Returns `{class, super_chain:[...], all_interfaces:[...], is_interface, is_abstract, is_final}`. Use to pick a base-class hook point (covers every subclass in one hook), or to find an interface the app is really programming against that you should hook on instead.
 
 ### `dx_dump_class` — reflective surface
 

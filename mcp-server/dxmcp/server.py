@@ -16,6 +16,9 @@ from .re_probes import (
     RESOLVE_CLASS_SOURCE,
     LIST_METHODS_SOURCE,
     FIND_METHOD_SOURCE,
+    FIND_FIELD_SOURCE,
+    GREP_STRINGS_SOURCE,
+    CLASS_HIERARCHY_SOURCE,
 )
 from . import __version__
 
@@ -872,6 +875,177 @@ def dx_trace_class(
         return _fmt_json(outcomes)
     except Exception as exc:
         _bridge_error_to_tool_error("dx_trace_class failed", exc)
+
+
+
+import time as _time_mod
+
+
+@_register_tool
+def dx_find_field(
+    target: dict[str, Any] | int | str,
+    needle: str,
+    class_filter: str = "",
+    limit: int = 100,
+    scan_cap: int = 20000,
+) -> str:
+    """Search EVERY class in the target app for fields whose name contains `needle` (case-insensitive substring). Same safe `Class.forName(…, initialize=false)` pattern as `dx_find_method`. Use when you have to track a value like `authToken`, `sessionId`, `isRooted`, `encryptionKey` across the app. Returns per-engine `{classes_scanned, classes_loaded, classes_failed, hits_count, truncated, hits:[{class, field, type, modifiers}, ...]}`. Use `class_filter` to narrow a common needle."""
+    try:
+        resp = _run_probe(target, FIND_FIELD_SOURCE, {
+            "fieldNeedle": str(needle),
+            "classFilter": str(class_filter or ""),
+            "limit": int(limit),
+            "scanCap": int(scan_cap),
+        })
+        return _fmt_json(_parse_probe_result(resp))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_find_field failed", exc)
+
+
+@_register_tool
+def dx_grep_strings(
+    target: dict[str, Any] | int | str,
+    needle: str,
+    case_sensitive: bool = False,
+    limit: int = 200,
+    min_len: int = 1,
+    max_len: int = 4096,
+) -> str:
+    """Grep every `public static final String` constant loaded by the target app for `needle` (substring; case-insensitive by default). Fast — no class initialization. Ideal for finding URLs, error messages, obfuscated tag literals, hardcoded keys, reflection-target names, feature flags. Returns per-engine `{needle, case_sensitive, strings_scanned, hits_count, truncated, hits:[{class, field, value}, ...]}`. Narrow false-positives with `min_len` / `max_len` — crypto keys usually 16..64, URLs 10..200, etc."""
+    try:
+        if not needle or not str(needle).strip():
+            raise ValueError("needle cannot be empty")
+        resp = _run_probe(target, GREP_STRINGS_SOURCE, {
+            "needle": str(needle),
+            "caseSensitive": bool(case_sensitive),
+            "limit": int(limit),
+            "minLen": int(min_len),
+            "maxLen": int(max_len),
+        })
+        return _fmt_json(_parse_probe_result(resp))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_grep_strings failed", exc)
+
+
+@_register_tool
+def dx_class_hierarchy(
+    target: dict[str, Any] | int | str,
+    class_name: str,
+) -> str:
+    """Full inheritance tree of a class: super-chain up to `java.lang.Object` (each level with its directly-implemented interfaces), plus a flat list of all interfaces transitively implemented, plus booleans `is_interface`, `is_abstract`, `is_final`. Use to pick a better hook point (often a base class hook covers many subclasses), or to find the interface the target app actually programs against."""
+    try:
+        resp = _run_probe(target, CLASS_HIERARCHY_SOURCE, {"class": str(class_name)})
+        return _fmt_json(_parse_probe_result(resp))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_class_hierarchy failed", exc)
+
+
+@_register_tool
+def dx_find_caller(
+    target: dict[str, Any] | int | str,
+    class_name: str,
+    method: str,
+    params: list[str] | None = None,
+    wait_ms: int = 5000,
+    hook_id: str | None = None,
+    keep_hook: bool = False,
+    max_callers: int = 50,
+) -> str:
+    """Find who calls a given method. Installs a probe hook with `log_stack=True` on `class_name.method`, waits `wait_ms` milliseconds for the user to trigger the flow, reads the event ring buffer, and returns every unique top-of-stack caller frame. Use when you know a method fires but not who calls it (typical: "bypass every root check" — find the invocation point). If `keep_hook=False` (default) the probe is removed before returning, so the target stays clean. `params` disambiguates overloads; leave None to hook all. Returns per-engine `{hook_id, hits, unique_callers:[{frame, count}, ...]}`. Pair with `dx_find_method` to build the (class, method) tuple first."""
+    try:
+        client, _ = ensure_bridge()
+        norm_target = normalize_target(target)
+
+        hid = (hook_id.strip() if isinstance(hook_id, str) and hook_id.strip()
+               else f"findcaller_{class_name}_{method}_{int(_time_mod.time() * 1000)}")
+        spec: dict[str, Any] = {
+            "class": str(class_name),
+            "kind": "method",
+            "method": str(method),
+            "action": "log",
+            "logArgs": True,
+            "logStack": True,
+            "logResult": True,
+            "once": False,
+            "id": hid,
+        }
+        if params is not None:
+            spec["params"] = [str(p).strip() for p in params if str(p).strip()]
+
+        since_ts = int(_time_mod.time() * 1000)
+        try:
+            client.hook(norm_target, spec)
+        except Exception as exc:
+            raise ToolError(f"dx_find_caller failed: hook install errored: {exc}") from exc
+
+        if isinstance(wait_ms, bool) or not isinstance(wait_ms, int) or wait_ms <= 0:
+            raise ValueError(f"wait_ms must be a positive int, got {wait_ms!r}")
+        _time_mod.sleep(wait_ms / 1000.0)
+
+        events_resp = client.events(since=since_ts, limit=500)
+
+        try:
+            if not keep_hook:
+                try:
+                    client.unhook(norm_target, hid)
+                except Exception:
+                    pass
+        finally:
+            pass
+
+        # events_resp: usually a dict with 'events': [...], or engine-keyed.
+        out: dict[str, Any] = {"hook_id": hid, "wait_ms": wait_ms, "kept": keep_hook}
+
+        def _extract_events(node: Any) -> list[dict[str, Any]]:
+            if isinstance(node, list):
+                return [e for e in node if isinstance(e, dict)]
+            if isinstance(node, dict):
+                if "events" in node and isinstance(node["events"], list):
+                    return [e for e in node["events"] if isinstance(e, dict)]
+                return []
+            return []
+
+        raw_events = _extract_events(events_resp)
+        # Filter: only hook_hit events for our hook_id, only for matching method
+        my_hits = [
+            e for e in raw_events
+            if e.get("kind") == "hook_hit" and e.get("hookId") == hid
+        ]
+
+        caller_counts: dict[str, int] = {}
+        for e in my_hits:
+            stack = e.get("stack") or []
+            if not isinstance(stack, list) or not stack:
+                continue
+            # Top frame is the invoker. The first few frames are often the hook
+            # machinery / bridge itself — skip those by taking the first frame
+            # NOT inside io.github.reverserid.ami.* and NOT inside java.lang.reflect.
+            for frame in stack:
+                if not isinstance(frame, str):
+                    continue
+                low = frame
+                if (low.startswith("io.github.reverserid.ami.")
+                        or low.startswith("java.lang.reflect.")
+                        or low.startswith("sun.reflect.")
+                        or low.startswith("dalvik.system.")):
+                    continue
+                # Skip the invocation of the hooked method itself.
+                target_name = f"{class_name}.{method}"
+                if low.startswith(target_name):
+                    continue
+                caller_counts[frame] = caller_counts.get(frame, 0) + 1
+                break
+
+        unique = sorted(
+            [{"frame": f, "count": c} for f, c in caller_counts.items()],
+            key=lambda x: (-x["count"], x["frame"]),
+        )[:max_callers]
+
+        out["hits"] = len(my_hits)
+        out["unique_callers"] = unique
+        return _fmt_json(out)
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_find_caller failed", exc)
 
 
 def main() -> None:

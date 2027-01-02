@@ -232,3 +232,56 @@ dx_find_method
 ```
 
 Returns per engine `{classes_scanned, classes_loaded, classes_failed, hits_count, truncated, hits:[{class, method, returns, params, modifiers, ...}, ...]}`. Classes are loaded with `Class.forName(…, initialize=false)` so static-init never runs.
+
+
+## `dx_find_field` — cross-class field name search
+
+```
+dx_find_field
+  target=<selector>
+  needle="token"          # case-insensitive field-name substring
+  class_filter=""         # optional FQN substring (narrow when needle common)
+  limit=100
+  scan_cap=20000
+```
+
+Returns per engine `{classes_scanned, classes_loaded, classes_failed, hits_count, truncated, hits:[{class, field, type, modifiers}, ...]}`.
+
+## `dx_find_caller` — who calls X?
+
+```
+dx_find_caller
+  target=<selector>
+  class_name="com.pkg.Clazz"
+  method="methodName"
+  params=null             # null hooks all overloads
+  wait_ms=5000            # sleep while user triggers the flow
+  keep_hook=false         # true leaves the probe in place
+  max_callers=50
+```
+
+Installs a `logStack=true` probe, waits, reads events for that `hook_id`, dedupes top-of-stack frames (ignoring Ami/reflection/target internals), returns the unique callers with hit counts.
+
+## `dx_grep_strings` — `static final String` grep
+
+```
+dx_grep_strings
+  target=<selector>
+  needle="api.example.com"
+  case_sensitive=false
+  limit=200
+  min_len=1               # constrain to realistic string lengths
+  max_len=4096
+```
+
+Returns per engine `{needle, case_sensitive, strings_scanned, hits_count, truncated, hits:[{class, field, value}, ...]}`.
+
+## `dx_class_hierarchy` — inheritance tree
+
+```
+dx_class_hierarchy
+  target=<selector>
+  class_name="com.pkg.Clazz"
+```
+
+Returns per engine `{class, super_chain:[{class, modifiers, interfaces[]}, ...], all_interfaces:[...], is_interface, is_abstract, is_final}`.
