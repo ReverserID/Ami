@@ -162,3 +162,57 @@ or
 ```
 
 For fan-out calls (`process: "*"`, `package: "*"`), `result` is a map `{engine_key: per-engine-result}`.
+
+
+## `dx_find_class` — search every DEX for classes by substring
+
+```
+dx_find_class
+  target=<selector>
+  needle="root"          # case-insensitive substring of the FQN
+  limit=50               # max classes to return
+  dex=true               # scan every app DEX (default, complete)
+```
+
+Returns per engine `{loaders_seen, classes:[...], truncated}`. Use FIRST when the user says "hook the root check" but the class name is unknown.
+
+## `dx_dump_class` — reflective dump
+
+```
+dx_dump_class
+  target=<selector>
+  class_name="com.pkg.Clazz"
+  inherited=false        # true uses getMethods() (includes supers)
+```
+
+Returns per engine `{class, loader, extends, implements, constructors:[...], methods:[...], fields:[...]}`. Every method entry has `returns`, `name`, `params[]` — the exact arguments `dx_hook` needs.
+
+## `dx_list_classloaders` — the loader graph
+
+```
+dx_list_classloaders target=<selector>
+```
+
+Every ClassLoader from `ctx.getClassLoader()` up to bootstrap, with its class, repr, DEX count, and dex paths (for BaseDexClassLoader subclasses). Debug plugin/split-APK loading.
+
+## `dx_resolve_class` — which loader has it?
+
+```
+dx_resolve_class target=<selector> class_name="com.pkg.Clazz"
+```
+
+Walks the parent chain; returns the first loader that can resolve the class, plus the class's own `actual_loader`. Call before a `dx_hook` that is failing with `ClassNotFoundException`.
+
+## `dx_trace_class` — probe-hook every method
+
+```
+dx_trace_class
+  target=<selector>
+  class_name="com.pkg.Clazz"
+  inherited=false         # true also hooks inherited methods
+  include_constructors=true
+  log_stack=false         # true attaches Java stack per hit
+  id_prefix="trace"
+```
+
+Installs `action=log, log_args=true` on every method + constructor. Hook ids follow `<id_prefix>_<class>_<method>_<param_sig>`. Returns per engine `{class, installed:[...], failed:[...]}`. Remove all later with `dx_unhook target=<same> hook_id=None` (no id = wipe).

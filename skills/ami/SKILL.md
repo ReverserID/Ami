@@ -1,6 +1,6 @@
 ---
 name: ami
-description: Live dynamic hooking on Android via the Ami LSPosed module. Install, replace, or remove Java/Kotlin method hooks at runtime; run in-process Java eval, load Rhino .js recipes, hot-reload the module, stream hook events and errors — all from an MCP host. Use when the user wants to hook a method, spoof a return value, count callsites, dump arguments, bypass root/ssl/integrity checks, modify an Android app's behaviour without rebuilding it, explore a live process's classes and methods, or ship a reusable recipe. Ami is the Android app (LSPosed module, API 102) and `dxmcp` is the Python MCP server that drives it. Paired transports: `dx_hook` install/replace/remove, `dx_unhook` remove, `dx_hooks` list, `dx_eval` run Java, `dx_load` run a recipe file, `dx_hot_reload` reload the module without restarting the target, `dx_events` tail hook hits/logs/errors, `dx_scope` add/remove target packages, `dx_targets` list live engines, `dx_status` inspect the bridge.
+description: Live dynamic hooking on Android via the Ami LSPosed module. Install, replace, or remove Java/Kotlin method hooks at runtime; run in-process Java eval, load Rhino .js recipes, hot-reload the module, stream hook events and errors — all from an MCP host. Use when the user wants to hook a method, spoof a return value, count callsites, dump arguments, bypass root/ssl/integrity checks, modify an Android app's behaviour without rebuilding it, explore a live process's classes and methods, or ship a reusable recipe. Ami is the Android app (LSPosed module, API 102) and `dxmcp` is the Python MCP server that drives it. Paired transports: `dx_hook` install/replace/remove, `dx_unhook` remove, `dx_hooks` list, `dx_eval` run Java, `dx_load` run a recipe file, `dx_hot_reload` reload the module without restarting the target, `dx_events` tail hook hits/logs/errors, `dx_scope` add/remove target packages, `dx_targets` list live engines, `dx_status` inspect the bridge, `dx_find_class` search DEX for a class name, `dx_dump_class` list methods/ctors/fields of a class, `dx_list_classloaders` walk the loader graph, `dx_resolve_class` find which loader has a class, `dx_trace_class` install probe hooks on every method of a class for live RE.
 ---
 
 # Ami — live dynamic hooking for LSPosed
@@ -217,6 +217,87 @@ dx_hook
   action="spoof"
   return_json="false"
 ```
+
+
+## 4b — Reverse engineer live: find any class, hook anything
+
+User asked "bypass root in <app>" but doesn't name the class? The app is obfuscated? Use these **five discovery tools** inside the live target process — NO decompile, NO static analysis required.
+
+### `dx_find_class` — search every DEX for a name
+
+```
+dx_find_class
+  target={"process": "com.example.app"}
+  needle="root"          # case-insensitive substring of the FQN
+  limit=50
+  dex=true               # scan every DEX in the app (default, complete)
+```
+
+Returns `{loaders_seen, classes:[...], truncated}` per engine. Use this FIRST when you know what a class does but not where it lives: search for `root`, `jailbreak`, `integrity`, `security`, `isRooted`, `hasSu`, `Magisk`, `emulator`, `debugger`, `frida`, `xposed`, ssl anchors, attestation, etc.
+
+### `dx_dump_class` — reflective surface
+
+```
+dx_dump_class
+  target={"process": "com.example.app"}
+  class_name="com.example.security.RootChecker"
+  inherited=false        # true also includes methods inherited from supers
+```
+
+Returns `{class, loader, extends, implements, constructors[], methods[], fields[]}`. Every method entry has `name`, `returns`, `modifiers`, and the exact `params` list you need to pass to `dx_hook` to disambiguate overloads.
+
+### `dx_list_classloaders` — the loader graph
+
+```
+dx_list_classloaders target={"process": "com.example.app"}
+```
+
+Every ClassLoader from `ctx.getClassLoader()` up to the bootstrap, with its class, repr, DEX count, and DEX paths (for `BaseDexClassLoader` subclasses). Use to debug plugin/split-APK loading or to confirm a dynamically-loaded DEX is live.
+
+### `dx_resolve_class` — which loader has it?
+
+```
+dx_resolve_class target={"process": "com.example.app"} class_name="com.example.Plugin"
+```
+
+Walks the parent chain and reports the first loader that can resolve the FQN, plus the class's own `actual_loader` (often different — common for plugin systems). Call this BEFORE a `dx_hook` that is failing with `ClassNotFoundException`; the answer tells you whether the class exists yet (maybe it only appears after a user action) and which loader to attach to.
+
+### `dx_trace_class` — probe-hook every method of a class
+
+```
+dx_trace_class
+  target={"process": "com.example.app"}
+  class_name="com.example.security.RootChecker"
+  inherited=false         # true also hooks inherited methods
+  include_constructors=true
+  log_stack=false         # true also records the Java stack on every hit
+  id_prefix="trace"
+```
+
+Installs `action=log, log_args=True` on EVERY method + constructor of the class. One call, one per-method hook — all sharing a `trace_<class>_<method>_<params>` id scheme. Watch `dx_events` to see what the class actually does at runtime. Remove everything with `dx_unhook target=... hook_id=None` (no id = wipe all hooks on the engine) when done.
+
+**Typical RE workflow for "bypass X":**
+
+```
+dx_status                                    # confirm bridge + engine
+dx_targets                                   # find the target pid
+dx_scope action="add" packages=["com.x.y"]   # if not already scoped
+# → have the user cold-start the app, then:
+
+dx_find_class target="com.x.y" needle="root"           # enumerate candidates
+dx_dump_class target="com.x.y" class_name=<candidate>  # see method names + params
+dx_trace_class target="com.x.y" class_name=<candidate> # install probes on all methods
+# → have the user trigger the flow that runs the root check, then:
+
+dx_events limit=200                                    # read the hits
+# → now you know which method(s) returned "is rooted = true"
+
+dx_hook target="com.x.y" class_name=<candidate>        # spoof the real method
+        method="isRooted" action="spoof" return_json="false"
+dx_unhook target="com.x.y"                             # remove the trace probes
+```
+
+This whole loop is **live** — zero decompile, zero rebuild. When you don't know the class name, start from `dx_find_class`. When you don't know what the class does, `dx_trace_class`. When you know what to spoof, `dx_hook action=spoof`.
 
 ## 5 — Remove a hook
 

@@ -48,6 +48,7 @@ One APK becomes a **live hook engine**. A host-side **MCP server** talks to it o
 - **Hot-swap hooks.** `dx_hook`, `dx_unhook`, `dx_hooks`. Built on libxposed API 102 `HookHandle.replaceHook()` — the target never restarts.
 - **Hook actions.** `log`, `spoof` (return override), `modify_args`, `throw`, `count`. Overload filtering, once-hooks, stacktrace capture, conditional gating on args or `this`.
 - **Live code eval.** `dx_eval` — host compiles your Java snippet (`javac` + `d8`), pushes the dex, runs it inside the target process with the app `Context`. Payload return values and `EvalLog.line()` streams come back on the same call.
+- **Live reverse engineering.** `dx_find_class`, `dx_dump_class`, `dx_list_classloaders`, `dx_resolve_class`, `dx_trace_class`. Find classes in the running app by name substring, dump their methods/fields, walk the loader graph, probe-hook every method of a class — no decompile, no rebuild. AI agents point `dx_find_class needle="root"` at any app and get the hook point back in one call.
 - **Rhino `.js` recipes.** `dx_load` — scriptable `.js` with a `hook({…, before, after})` DSL and `inv.replace / inv.throw / inv.throwAs` callbacks. Ship a whole bypass as one file. Shipped recipes listed below.
 - **Module hot reload.** `dx_hot_reload` — libxposed API 102 `hotReloadModule()` across every hooked process.
 - **Dynamic scope.** `dx_scope` — add / remove scoped apps live. On rooted devices it goes through the Vector CLI (`su -c`) for instant scope; otherwise it falls back to the official `requestScope` approval dialog.
@@ -99,7 +100,7 @@ MCP client ── stdio ── dxmcp ── LAN / adb forward ── bridge HTTP
 ```
 
 - **App** (`app/`). Kotlin + Jetpack Compose + MIUIX. Ships the libxposed **API 102** module, the embedded HTTP bridge, the MIUIX UI and the foreground-service keep-alive.
-- **MCP server** (`mcp-server/`). Python. Eleven tools: `dx_status`, `dx_targets`, `dx_scope`, `dx_hook`, `dx_unhook`, `dx_hooks`, `dx_eval`, `dx_load`, `dx_hot_reload`, `dx_events`.
+- **MCP server** (`mcp-server/`). Python. Fifteen tools: `dx_status`, `dx_targets`, `dx_scope`, `dx_hook`, `dx_unhook`, `dx_hooks`, `dx_eval`, `dx_load`, `dx_hot_reload`, `dx_events`, plus five live-RE tools — `dx_find_class`, `dx_dump_class`, `dx_list_classloaders`, `dx_resolve_class`, `dx_trace_class`.
 - **Wire protocol.** Internal identifiers remain `DynamicXposed` / `dx_*`; the app is branded **Ami (網)**.
 
 ---

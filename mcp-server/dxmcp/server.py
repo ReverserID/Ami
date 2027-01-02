@@ -9,6 +9,13 @@ from typing import Any, Literal, NoReturn
 from .adb import AdbError, ensure_forward, vector_scope
 from .bridge_client import BridgeClient, BridgeError, normalize_target
 from .compiler import CompileError, compile_source_to_dex
+from .re_probes import (
+    FIND_CLASS_SOURCE,
+    DUMP_CLASS_SOURCE,
+    LIST_LOADERS_SOURCE,
+    RESOLVE_CLASS_SOURCE,
+    LIST_METHODS_SOURCE,
+)
 from . import __version__
 
 try:
@@ -635,6 +642,210 @@ def dx_hot_reload(pid: int | None = None) -> str:
         return _fmt_json(client.hot_reload(pid=pid))
     except Exception as exc:
         _bridge_error_to_tool_error("dx_hot_reload failed", exc)
+
+
+
+
+def _run_probe(target: Any, source: str, args: dict[str, Any]) -> Any:
+    """Compile a probe-Java `DxPayload` class on the host, run it inside the target, parse result JSON."""
+    client, cfg = ensure_bridge()
+    norm_target = normalize_target(target)
+    dex_b64 = compile_source_to_dex(
+        source,
+        android_jar=cfg["android_jar"],
+        d8_path=cfg["d8_path"],
+        class_name="DxPayload",
+    )
+    raw = client.eval(
+        norm_target,
+        dex_b64,
+        class_name="DxPayload",
+        method="run",
+        args_json=json.dumps(args, ensure_ascii=False),
+        timeout_ms=30000,
+    )
+    return raw
+
+
+def _parse_probe_result(resp: Any) -> Any:
+    """`eval` response shape: {engine_key: {result, error, elapsed_ms}}.
+    Convert `result` (JSON string from DxPayload) into parsed object per engine.
+    """
+    if not isinstance(resp, dict):
+        return resp
+    out: dict[str, Any] = {}
+    for engine_key, body in resp.items():
+        if not isinstance(body, dict):
+            out[engine_key] = body
+            continue
+        parsed = dict(body)
+        r = body.get("result")
+        if isinstance(r, str) and r.strip():
+            try:
+                parsed["result"] = json.loads(r)
+            except (json.JSONDecodeError, TypeError):
+                pass
+        out[engine_key] = parsed
+    return out
+
+
+@_register_tool
+def dx_find_class(
+    target: dict[str, Any] | int | str,
+    needle: str,
+    limit: int = 50,
+    dex: bool = True,
+) -> str:
+    """Search every ClassLoader inside the target process for classes whose FQN contains `needle` (case-insensitive substring). Set `dex=True` (default) to scan every DEX file in the app (complete, slightly slower); `dex=False` only returns already-loaded classes (faster, but misses unused code). Returns per-engine `{loaders_seen, classes:[...], truncated}`. Use this FIRST when the user says "hook the root check" but you don't know the class name — search for `root`, `isRooted`, `jailbreak`, `security`, etc."""
+    try:
+        resp = _run_probe(target, FIND_CLASS_SOURCE, {
+            "needle": str(needle),
+            "limit": int(limit),
+            "dex": bool(dex),
+        })
+        return _fmt_json(_parse_probe_result(resp))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_find_class failed", exc)
+
+
+@_register_tool
+def dx_dump_class(
+    target: dict[str, Any] | int | str,
+    class_name: str,
+    inherited: bool = False,
+) -> str:
+    """Reflectively dump a class inside the target: modifiers, superclass, interfaces, every constructor, every method (with parameter types), every declared field. The output is everything you need to build subsequent `dx_hook` calls: the FQN, the exact `method`, and the `params` list. Set `inherited=True` to include methods inherited from superclasses (uses `getMethods()` instead of `getDeclaredMethods()`)."""
+    try:
+        resp = _run_probe(target, DUMP_CLASS_SOURCE, {
+            "class": str(class_name),
+            "inherited": bool(inherited),
+        })
+        return _fmt_json(_parse_probe_result(resp))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_dump_class failed", exc)
+
+
+@_register_tool
+def dx_list_classloaders(target: dict[str, Any] | int | str) -> str:
+    """List every ClassLoader visible from the target process's application context, walking up the parent chain. For each loader: its Java class, identity repr, and (for BaseDexClassLoader subclasses) the DEX file paths it covers. Use to debug plugin/split-APK class loading, to pick the right loader when a class is not found on the primary one, or to confirm dynamic code was actually loaded."""
+    try:
+        resp = _run_probe(target, LIST_LOADERS_SOURCE, {})
+        return _fmt_json(_parse_probe_result(resp))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_list_classloaders failed", exc)
+
+
+@_register_tool
+def dx_resolve_class(
+    target: dict[str, Any] | int | str,
+    class_name: str,
+) -> str:
+    """Find which ClassLoader in the target can load the given FQN and report basic metadata (its `actual_loader` — useful when the class itself lives under a loader different from the one that resolved it, which is common for plugin systems). Call before a `dx_hook` that is failing with ClassNotFoundException."""
+    try:
+        resp = _run_probe(target, RESOLVE_CLASS_SOURCE, {"class": str(class_name)})
+        return _fmt_json(_parse_probe_result(resp))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_resolve_class failed", exc)
+
+
+@_register_tool
+def dx_trace_class(
+    target: dict[str, Any] | int | str,
+    class_name: str,
+    inherited: bool = False,
+    log_stack: bool = False,
+    include_constructors: bool = True,
+    id_prefix: str = "trace",
+) -> str:
+    """Install a probe hook on every method (and optionally every constructor) of `class_name` in the target: `action=log, log_args=True`. Every call produces a `hook_hit` event in `dx_events` with the invoked method, arg repr, return repr, and (if `log_stack=True`) the full Java stack. Use to learn what a class does at runtime without touching source: load the app, trigger the flow, read `dx_events`. Remove all later with `dx_unhook` (leave `hook_id` empty). `inherited=True` also hooks methods the class inherits from its superclasses. Returns `{class, installed, failed, hook_ids}` per engine."""
+    try:
+        client, cfg = ensure_bridge()
+        norm_target = normalize_target(target)
+        # Step 1: enumerate methods + constructors via probe.
+        list_resp = _run_probe(target, LIST_METHODS_SOURCE, {
+            "class": str(class_name),
+            "inherited": bool(inherited),
+            "skipBridge": True,
+        })
+        list_parsed = _parse_probe_result(list_resp)
+
+        outcomes: dict[str, Any] = {}
+        for engine_key, body in (list_parsed or {}).items():
+            engine_out: dict[str, Any] = {"class": class_name}
+            res = body.get("result") if isinstance(body, dict) else None
+            if not isinstance(res, dict) or "methods" not in res:
+                engine_out["error"] = res if res else body.get("error", "probe failed")
+                outcomes[engine_key] = engine_out
+                continue
+
+            installed: list[dict[str, Any]] = []
+            failed: list[dict[str, Any]] = []
+            resolved_class = res.get("class", class_name)
+
+            methods_list = res.get("methods", []) or []
+            ctor_list = res.get("constructors", []) if include_constructors else []
+
+            # Target selector for THIS engine only.
+            engine_target: dict[str, Any] | str
+            if isinstance(norm_target, dict) and norm_target.get("process") == "*":
+                # Fan-out probe returns a result per engine, but hook still needs a per-pid selector.
+                try:
+                    pid = int(engine_key.split(":")[-1])
+                    engine_target = {"pid": pid}
+                except (ValueError, IndexError):
+                    engine_target = engine_key
+            else:
+                engine_target = norm_target
+
+            def _build_spec(
+                kind_: str,
+                method_name: str,
+                ptypes: list[str],
+                hook_id_str: str,
+            ) -> dict[str, Any]:
+                return {
+                    "class": resolved_class,
+                    "kind": kind_,
+                    "method": method_name,
+                    "params": ptypes,
+                    "action": "log",
+                    "logArgs": True,
+                    "logStack": bool(log_stack),
+                    "logResult": True,
+                    "once": False,
+                    "id": hook_id_str,
+                }
+
+            for m in methods_list:
+                name = m.get("name")
+                params = m.get("params") or []
+                if not name:
+                    continue
+                safe_params = "_".join(params).replace(".", "_").replace("$", "_")[:64]
+                hook_id = f"{id_prefix}_{resolved_class}_{name}_{safe_params}"
+                spec = _build_spec("method", name, list(params), hook_id)
+                try:
+                    client.hook(engine_target, spec)
+                    installed.append({"method": name, "params": params, "hook_id": hook_id})
+                except Exception as exc:
+                    failed.append({"method": name, "params": params, "error": str(exc)})
+
+            for cparams in ctor_list:
+                safe_params = "_".join(cparams).replace(".", "_").replace("$", "_")[:64]
+                hook_id = f"{id_prefix}_{resolved_class}_ctor_{safe_params}"
+                spec = _build_spec("ctor", "<init>", list(cparams), hook_id)
+                try:
+                    client.hook(engine_target, spec)
+                    installed.append({"ctor": True, "params": cparams, "hook_id": hook_id})
+                except Exception as exc:
+                    failed.append({"ctor": True, "params": cparams, "error": str(exc)})
+
+            engine_out["installed"] = installed
+            engine_out["failed"] = failed
+            outcomes[engine_key] = engine_out
+        return _fmt_json(outcomes)
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_trace_class failed", exc)
 
 
 def main() -> None:
