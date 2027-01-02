@@ -58,9 +58,9 @@ object DxProto {
     /** Max events kept in the app-side ring. */
     const val MAX_EVENTS = 200
     /** Max serialized size of a single event, chars (enforced app-side). */
-    const val EVENT_MAX_CHARS = 2048
+    const val EVENT_MAX_CHARS = 32768
     /** Max serialized size of the whole ring, chars (enforced app-side). */
-    const val RING_MAX_CHARS = 256 * 1024
+    const val RING_MAX_CHARS = 2 * 1024 * 1024
     /** Event rate limit per second in the engine; above this events are dropped and counted. */
     const val EVENT_RATE_LIMIT = 100
 

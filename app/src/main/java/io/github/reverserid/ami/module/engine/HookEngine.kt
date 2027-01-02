@@ -1156,8 +1156,8 @@ class HookEngine(
         const val TAG = "DynamicXposed"
         private const val REGISTER_RETRY_MS = 2_000L
         private const val MAX_PROCESSED_IDS = 128
-        private const val MAX_RESULT_CHARS = 500
+        private const val MAX_RESULT_CHARS = 16384
         private const val MAX_STACK_FRAMES = 8
-        private const val MAX_STACK_CHARS = 1500
+        private const val MAX_STACK_CHARS = 6000
     }
 }

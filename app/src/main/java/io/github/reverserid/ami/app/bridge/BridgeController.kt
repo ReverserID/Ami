@@ -58,7 +58,7 @@ object BridgeController {
     private const val SECRET_BYTES = 24 // 24 random bytes -> 32 url-safe base64 chars
     private const val HOUSEKEEP_MS = 10_000L
     private const val ERR_NOT_BOUND = "xposed service not bound"
-    private const val MAX_EVENT_STRING = 256 // per-string truncation budget inside oversized events
+    private const val MAX_EVENT_STRING = 16384 // per-string truncation budget inside oversized events
 
     private val _state = MutableStateFlow(BridgeState())
 

@@ -672,12 +672,48 @@ def _run_probe(target: Any, source: str, args: dict[str, Any]) -> Any:
 
 
 def _parse_probe_result(resp: Any) -> Any:
-    """`eval` response shape: {engine_key: {result, error, elapsed_ms}}.
-    Convert `result` (JSON string from DxPayload) into parsed object per engine.
+    """Normalise eval/cmd responses so tools above see a uniform per-engine dict.
+
+    The device returns one of:
+      - `{"results": [{pid, ok, data: {result, logs}}, ...]}` (fan-out from /eval).
+      - `{engine_key: {result, error, elapsed_ms}, ...}` (legacy shape).
+
+    In both cases `result` is a JSON string that the DxPayload emitted; parse it to
+    an object. Returns `{engine_key: {...parsed body}}` keyed by pid (new) or by
+    the original key (legacy). Non-dict responses pass through.
     """
     if not isinstance(resp, dict):
         return resp
-    out: dict[str, Any] = {}
+
+    # New cmd/eval shape: {"results": [{pid, ok, data, error}, ...]}
+    if "results" in resp and isinstance(resp["results"], list):
+        out: dict[str, Any] = {}
+        for entry in resp["results"]:
+            if not isinstance(entry, dict):
+                continue
+            pid = entry.get("pid")
+            key = f"pid:{pid}" if pid is not None else entry.get("id", f"idx{len(out)}")
+            body: dict[str, Any] = {}
+            data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
+            r = data.get("result") if isinstance(data, dict) else None
+            if isinstance(r, str) and r.strip():
+                try:
+                    body["result"] = json.loads(r)
+                except (json.JSONDecodeError, TypeError):
+                    body["result"] = r
+            elif r is not None:
+                body["result"] = r
+            # Copy common fields for caller visibility.
+            for k in ("ok", "error", "elapsed_ms", "ts"):
+                if k in entry and entry[k] is not None:
+                    body[k] = entry[k]
+            if "logs" in data and data["logs"]:
+                body["logs"] = data["logs"]
+            out[key] = body
+        return out
+
+    # Legacy shape: direct engine-keyed dict.
+    out = {}
     for engine_key, body in resp.items():
         if not isinstance(body, dict):
             out[engine_key] = body
