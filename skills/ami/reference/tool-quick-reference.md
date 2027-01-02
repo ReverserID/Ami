@@ -216,3 +216,19 @@ dx_trace_class
 ```
 
 Installs `action=log, log_args=true` on every method + constructor. Hook ids follow `<id_prefix>_<class>_<method>_<param_sig>`. Returns per engine `{class, installed:[...], failed:[...]}`. Remove all later with `dx_unhook target=<same> hook_id=None` (no id = wipe).
+
+
+## `dx_find_method` — cross-class method search
+
+```
+dx_find_method
+  target=<selector>
+  needle="isRooted"       # case-insensitive method-name substring
+  class_filter=""         # optional class-FQN substring; narrow when needle is common
+  limit=100
+  inherited=false         # true also includes inherited methods
+  include_ctors=false     # true also reports ctors of classes matching the needle
+  scan_cap=20000          # max classes inspected; raise for monsters
+```
+
+Returns per engine `{classes_scanned, classes_loaded, classes_failed, hits_count, truncated, hits:[{class, method, returns, params, modifiers, ...}, ...]}`. Classes are loaded with `Class.forName(…, initialize=false)` so static-init never runs.

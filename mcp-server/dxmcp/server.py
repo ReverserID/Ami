@@ -15,6 +15,7 @@ from .re_probes import (
     LIST_LOADERS_SOURCE,
     RESOLVE_CLASS_SOURCE,
     LIST_METHODS_SOURCE,
+    FIND_METHOD_SOURCE,
 )
 from . import __version__
 
@@ -706,6 +707,31 @@ def dx_find_class(
         return _fmt_json(_parse_probe_result(resp))
     except Exception as exc:
         _bridge_error_to_tool_error("dx_find_class failed", exc)
+
+
+@_register_tool
+def dx_find_method(
+    target: dict[str, Any] | int | str,
+    needle: str,
+    class_filter: str = "",
+    limit: int = 100,
+    inherited: bool = False,
+    include_ctors: bool = False,
+    scan_cap: int = 20000,
+) -> str:
+    """Search EVERY class in the target app for methods whose name contains `needle` (case-insensitive substring). Optional `class_filter` narrows the class FQNs scanned (also a case-insensitive substring) — use it when the needle is common (like "check" or "get") to avoid scanning everything. Safe against static-init side effects: classes are loaded with `Class.forName(…, initialize=false, loader)` so `<clinit>` never runs. `scan_cap` (default 20000) caps the number of classes inspected so a huge app does not time out; raise it for monsters. Returns per-engine `{classes_scanned, classes_loaded, classes_failed, hits_count, truncated, hits:[{class, method, returns, params, modifiers, ...}, ...]}`. Ideal when you know a method name like `isRooted` or `checkIntegrity` but have no idea which class owns it. `include_ctors=True` also reports constructors whose owning class name matches the needle."""
+    try:
+        resp = _run_probe(target, FIND_METHOD_SOURCE, {
+            "methodNeedle": str(needle),
+            "classFilter": str(class_filter or ""),
+            "limit": int(limit),
+            "scanCap": int(scan_cap),
+            "inherited": bool(inherited),
+            "includeCtors": bool(include_ctors),
+        })
+        return _fmt_json(_parse_probe_result(resp))
+    except Exception as exc:
+        _bridge_error_to_tool_error("dx_find_method failed", exc)
 
 
 @_register_tool

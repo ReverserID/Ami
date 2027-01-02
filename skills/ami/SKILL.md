@@ -1,6 +1,6 @@
 ---
 name: ami
-description: Live dynamic hooking on Android via the Ami LSPosed module. Install, replace, or remove Java/Kotlin method hooks at runtime; run in-process Java eval, load Rhino .js recipes, hot-reload the module, stream hook events and errors — all from an MCP host. Use when the user wants to hook a method, spoof a return value, count callsites, dump arguments, bypass root/ssl/integrity checks, modify an Android app's behaviour without rebuilding it, explore a live process's classes and methods, or ship a reusable recipe. Ami is the Android app (LSPosed module, API 102) and `dxmcp` is the Python MCP server that drives it. Paired transports: `dx_hook` install/replace/remove, `dx_unhook` remove, `dx_hooks` list, `dx_eval` run Java, `dx_load` run a recipe file, `dx_hot_reload` reload the module without restarting the target, `dx_events` tail hook hits/logs/errors, `dx_scope` add/remove target packages, `dx_targets` list live engines, `dx_status` inspect the bridge, `dx_find_class` search DEX for a class name, `dx_dump_class` list methods/ctors/fields of a class, `dx_list_classloaders` walk the loader graph, `dx_resolve_class` find which loader has a class, `dx_trace_class` install probe hooks on every method of a class for live RE.
+description: Live dynamic hooking on Android via the Ami LSPosed module. Install, replace, or remove Java/Kotlin method hooks at runtime; run in-process Java eval, load Rhino .js recipes, hot-reload the module, stream hook events and errors — all from an MCP host. Use when the user wants to hook a method, spoof a return value, count callsites, dump arguments, bypass root/ssl/integrity checks, modify an Android app's behaviour without rebuilding it, explore a live process's classes and methods, or ship a reusable recipe. Ami is the Android app (LSPosed module, API 102) and `dxmcp` is the Python MCP server that drives it. Paired transports: `dx_hook` install/replace/remove, `dx_unhook` remove, `dx_hooks` list, `dx_eval` run Java, `dx_load` run a recipe file, `dx_hot_reload` reload the module without restarting the target, `dx_events` tail hook hits/logs/errors, `dx_scope` add/remove target packages, `dx_targets` list live engines, `dx_status` inspect the bridge, `dx_find_class` search DEX for a class name, `dx_dump_class` list methods/ctors/fields of a class, `dx_list_classloaders` walk the loader graph, `dx_resolve_class` find which loader has a class, `dx_trace_class` install probe hooks on every method of a class for live RE, `dx_find_method` search cross-class for methods by name substring.
 ---
 
 # Ami — live dynamic hooking for LSPosed
@@ -235,6 +235,21 @@ dx_find_class
 
 Returns `{loaders_seen, classes:[...], truncated}` per engine. Use this FIRST when you know what a class does but not where it lives: search for `root`, `jailbreak`, `integrity`, `security`, `isRooted`, `hasSu`, `Magisk`, `emulator`, `debugger`, `frida`, `xposed`, ssl anchors, attestation, etc.
 
+### `dx_find_method` — cross-class method search
+
+```
+dx_find_method
+  target={"process": "com.example.app"}
+  needle="isRooted"       # case-insensitive method-name substring
+  class_filter=""         # optional class-FQN substring (narrow scope)
+  limit=100
+  inherited=false
+  include_ctors=false
+  scan_cap=20000          # max classes inspected
+```
+
+Walks every DEX, inspects each class with `Class.forName(…, initialize=false)` (never triggers `<clinit>`), returns every `{class, method, returns, params}` whose method name matches. Ideal when you know the method (e.g. `isRooted`, `checkIntegrity`, `attest`) but not the class. Pair with `class_filter="security"` to narrow a common needle like `check`.
+
 ### `dx_dump_class` — reflective surface
 
 ```
@@ -284,7 +299,8 @@ dx_targets                                   # find the target pid
 dx_scope action="add" packages=["com.x.y"]   # if not already scoped
 # → have the user cold-start the app, then:
 
-dx_find_class target="com.x.y" needle="root"           # enumerate candidates
+dx_find_class  target="com.x.y" needle="root"           # enumerate classes
+dx_find_method target="com.x.y" needle="isRooted"       # or: find any method by name
 dx_dump_class target="com.x.y" class_name=<candidate>  # see method names + params
 dx_trace_class target="com.x.y" class_name=<candidate> # install probes on all methods
 # → have the user trigger the flow that runs the root check, then:

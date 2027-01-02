@@ -335,3 +335,150 @@ public class DxPayload {
     }
 }
 """
+
+
+# --- find_method: cross-class method search by name substring. Walks every DEX
+#     entry, narrows with optional class_filter, then inspects methods via
+#     Class.forName(name, initialize=false, loader) so we never trigger <clinit>. ---
+
+FIND_METHOD_SOURCE = r"""
+import android.content.*;
+import java.util.*;
+import java.lang.reflect.*;
+
+public class DxPayload {
+    public static String run(Context ctx, String argsJson) throws Exception {
+        org.json.JSONObject a = new org.json.JSONObject(argsJson == null ? "{}" : argsJson);
+        String methodNeedle = a.optString("methodNeedle", "").toLowerCase();
+        String classFilter  = a.optString("classFilter", "").toLowerCase();
+        int limit      = a.optInt("limit", 100);
+        int scanCap    = a.optInt("scanCap", 20000);          // hard cap on classes inspected
+        boolean includeInherited = a.optBoolean("inherited", false);
+        boolean includeCtors     = a.optBoolean("includeCtors", false);
+
+        org.json.JSONObject result = new org.json.JSONObject();
+        org.json.JSONArray hits = new org.json.JSONArray();
+        LinkedHashSet<ClassLoader> loaders = new LinkedHashSet<>();
+        ClassLoader cl = ctx.getClassLoader();
+        while (cl != null) { loaders.add(cl); cl = cl.getParent(); }
+
+        Set<String> seenClasses = new HashSet<>();
+        int classesScanned = 0;
+        int classesLoaded  = 0;
+        int classesFailed  = 0;
+
+        outer:
+        for (ClassLoader ld : loaders) {
+            try {
+                Field f = dalvik.system.BaseDexClassLoader.class.getDeclaredField("pathList");
+                f.setAccessible(true);
+                Object pathList = f.get(ld);
+                if (pathList == null) continue;
+                Field dexElementsF = pathList.getClass().getDeclaredField("dexElements");
+                dexElementsF.setAccessible(true);
+                Object[] dexElements = (Object[]) dexElementsF.get(pathList);
+                for (Object el : dexElements) {
+                    Field dexFileF = el.getClass().getDeclaredField("dexFile");
+                    dexFileF.setAccessible(true);
+                    Object dexFile = dexFileF.get(el);
+                    if (dexFile == null) continue;
+                    Method entries = dexFile.getClass().getDeclaredMethod("entries");
+                    Enumeration<?> en = (Enumeration<?>) entries.invoke(dexFile);
+
+                    while (en.hasMoreElements()) {
+                        if (classesScanned >= scanCap) break outer;
+                        if (hits.length() >= limit) break outer;
+
+                        String className = (String) en.nextElement();
+                        if (!seenClasses.add(className)) continue;
+                        classesScanned++;
+
+                        if (!classFilter.isEmpty()
+                                && className.toLowerCase().indexOf(classFilter) < 0) {
+                            continue;
+                        }
+
+                        // Load class WITHOUT initialization — skip <clinit>, avoid cascading loads.
+                        Class<?> cls;
+                        try {
+                            cls = Class.forName(className, false, ld);
+                            classesLoaded++;
+                        } catch (Throwable t2) {
+                            classesFailed++;
+                            continue;
+                        }
+
+                        Method[] ms;
+                        try {
+                            ms = includeInherited ? cls.getMethods() : cls.getDeclaredMethods();
+                        } catch (Throwable t2) {
+                            continue;
+                        }
+
+                        for (Method m : ms) {
+                            if (m.isBridge() || m.isSynthetic()) continue;
+                            String mname = m.getName();
+                            if (methodNeedle.isEmpty()
+                                    || mname.toLowerCase().indexOf(methodNeedle) >= 0) {
+                                org.json.JSONObject hit = new org.json.JSONObject();
+                                hit.put("class", className);
+                                hit.put("method", mname);
+                                hit.put("modifiers", Modifier.toString(m.getModifiers()));
+                                hit.put("returns", m.getReturnType().getName());
+                                org.json.JSONArray ps = new org.json.JSONArray();
+                                for (Class<?> p : m.getParameterTypes()) ps.put(p.getName());
+                                hit.put("params", ps);
+                                if (includeInherited) hit.put("declared_by", m.getDeclaringClass().getName());
+                                hits.put(hit);
+                                if (hits.length() >= limit) break outer;
+                            }
+                        }
+
+                        if (includeCtors) {
+                            Constructor<?>[] cs;
+                            try {
+                                cs = cls.getDeclaredConstructors();
+                            } catch (Throwable t2) {
+                                continue;
+                            }
+                            for (Constructor<?> c : cs) {
+                                // Match against bare class name suffix, since ctors share the class name.
+                                String simple = className;
+                                int dot = simple.lastIndexOf('.');
+                                if (dot >= 0) simple = simple.substring(dot + 1);
+                                int dollar = simple.lastIndexOf('$');
+                                if (dollar >= 0) simple = simple.substring(dollar + 1);
+                                if (methodNeedle.isEmpty()
+                                        || simple.toLowerCase().indexOf(methodNeedle) >= 0
+                                        || "<init>".indexOf(methodNeedle) >= 0) {
+                                    org.json.JSONObject hit = new org.json.JSONObject();
+                                    hit.put("class", className);
+                                    hit.put("method", "<init>");
+                                    hit.put("modifiers", Modifier.toString(c.getModifiers()));
+                                    hit.put("returns", "void");
+                                    org.json.JSONArray ps = new org.json.JSONArray();
+                                    for (Class<?> p : c.getParameterTypes()) ps.put(p.getName());
+                                    hit.put("params", ps);
+                                    hit.put("ctor", true);
+                                    hits.put(hit);
+                                    if (hits.length() >= limit) break outer;
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        result.put("needle", methodNeedle);
+        result.put("classFilter", classFilter);
+        result.put("classes_scanned", classesScanned);
+        result.put("classes_loaded", classesLoaded);
+        result.put("classes_failed", classesFailed);
+        result.put("hits_count", hits.length());
+        result.put("truncated", hits.length() >= limit || classesScanned >= scanCap);
+        result.put("hits", hits);
+        return result.toString();
+    }
+}
+"""

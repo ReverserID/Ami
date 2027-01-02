@@ -4,7 +4,7 @@ from .adb import AdbError, ensure_forward, list_devices, list_forwards
 from .bridge_client import BridgeClient, BridgeError, normalize_target
 from .compiler import CompileError, compile_source_to_dex, wrap_source
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 __all__ = [
     "AdbError",

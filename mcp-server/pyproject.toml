@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dynamicxposed-mcp"
-version = "0.2.0"
+version = "0.2.1"
 description = "Host-side MCP server for Ami — live dynamic hooking for LSPosed, driven by MCP"
 readme = "README.md"
 requires-python = ">=3.10"
